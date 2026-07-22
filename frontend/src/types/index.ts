@@ -33,21 +33,25 @@ export interface SearchResult {
 export interface KnowledgeSource {
   id: UUID
   file_name: string
-  source_type: 'pdf' | 'text' | 'markdown' | 'document' | 'web' | 'code'
+  source_type: 'pdf' | 'text' | 'markdown' | 'document' | 'web' | 'code' | string
   file_size?: number
   chunks_count: number
   metadata?: Record<string, any>
   created_at: string
+  isOptimistic?: boolean
+  status?: 'uploading' | 'success' | 'failed'
 }
 
 export interface AuraMessage {
   id: UUID
   user_message: string
   aura_response: string
-  persona_used: 'advisor' | 'friend'
+  persona_used: 'advisor' | 'friend' | string
   retrieved_knowledge: SearchResult[]
   confidence_score: number
   created_at: string
+  isOptimistic?: boolean
+  error?: string
 }
 
 export interface AuraState {

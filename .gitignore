@@ -1,0 +1,53 @@
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Virtual environments
+venv/
+.venv/
+env/
+.env/
+ENV/
+
+# Node modules
+node_modules/
+
+# Build outputs
+dist/
+build/
+out/
+.next/
+
+# Databases & local data
+backend/data/
+data/
+
+# Python cache & build
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDEs & System files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log
+tmp_auth_register.json
+test_result.log
+test_result_utf8.log
+.zcode/
+.gemini/
+.agent/
+.codex/
+.gsd/

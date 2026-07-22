@@ -24,7 +24,7 @@ setup(
         "pypdf==3.17.1",
         "pdfplumber==0.10.3",
         "python-jose[cryptography]==3.3.0",
-        "passlib[bcrypt]==1.7.4",
+        "argon2-cffi==25.1.0",
         "python-multipart==0.0.6",
     ],
     extras_require={

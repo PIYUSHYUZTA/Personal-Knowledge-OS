@@ -14,8 +14,18 @@ from neo4j.exceptions import ServiceUnavailable
 from app.config import settings
 from app.models import GraphEntity, GraphRelationship
 from app.services.graph_events_broker import GraphEventBroker
+from app.core.circuit_breaker import get_circuit_breaker, CircuitBreakerError
 
 logger = logging.getLogger(__name__)
+
+# Circuit breaker for Neo4j: fail fast if graph DB is down or slow
+_neo4j_breaker = get_circuit_breaker(
+    name="neo4j",
+    failure_threshold=3,
+    recovery_timeout=15.0,
+    slow_call_threshold=8.0,
+    max_concurrent_requests=5,
+)
 
 
 class Neo4jClient:
@@ -45,6 +55,8 @@ class Neo4jClient:
                         settings.NEO4J_PASSWORD or "neo4j_password",
                     ),
                     encrypted=False,
+                    connection_timeout=10,   # 10s to establish TCP connection
+                    max_transaction_retry_time=15,  # 15s max retry for transient errors
                 )
                 logger.info("Neo4j driver initialized")
             except Exception as e:
@@ -59,6 +71,33 @@ class Neo4jClient:
         if cls._driver:
             cls._driver.close()
             cls._driver = None
+
+    @classmethod
+    def execute(cls, query: str, **params) -> List[Dict[str, Any]]:
+        """
+        Execute a Cypher query through the circuit breaker.
+        Returns a list of record dicts, or empty list on failure.
+        """
+        driver = cls.get_driver()
+        if not driver:
+            return []
+
+        def _run():
+            with driver.session() as session:
+                result = session.run(query, **params)
+                return [dict(record) for record in result]
+
+        try:
+            return _neo4j_breaker.call(_run)
+        except CircuitBreakerError as e:
+            logger.warning(f"Neo4j circuit breaker open: {e}")
+            return []
+        except ServiceUnavailable as e:
+            logger.error(f"Neo4j unavailable: {e}")
+            return []
+        except Exception as e:
+            logger.error(f"Neo4j query error: {e}")
+            return []
 
 
 class GraphEntity:
@@ -123,6 +162,23 @@ class Neo4jGraphService:
         if self.driver is None:
             logger.warning(f"Neo4j not available for user {self.user_id}")
 
+    def _run_with_breaker(self, work_fn):
+        """
+        Execute a callable that uses self.driver through the circuit breaker.
+        Returns the result of work_fn, or a safe fallback on failure.
+        """
+        try:
+            return _neo4j_breaker.call(work_fn)
+        except CircuitBreakerError as e:
+            logger.warning(f"Neo4j circuit breaker open: {e}")
+            return None
+        except ServiceUnavailable as e:
+            logger.error(f"Neo4j unavailable: {e}")
+            return None
+        except Exception as e:
+            logger.error(f"Neo4j error: {e}")
+            return None
+
     def create_entity(
         self,
         name: str,
@@ -141,7 +197,7 @@ class Neo4jGraphService:
         if not self.driver:
             return False
 
-        try:
+        def _do_create():
             with self.driver.session() as session:
                 query = """
                 MERGE (e:Entity {
@@ -188,9 +244,8 @@ class Neo4jGraphService:
 
                 return True
 
-        except Exception as e:
-            logger.error(f"Failed to create entity: {e}")
-            return False
+        result = self._run_with_breaker(_do_create)
+        return result is not None and result is not False
 
     def create_relationship(
         self,
@@ -217,7 +272,7 @@ class Neo4jGraphService:
         if not self.driver:
             return False
 
-        try:
+        def _do_create():
             with self.driver.session() as session:
                 query = """
                 MATCH (source:Entity {user_id: $user_id, name: $source_name})
@@ -263,9 +318,78 @@ class Neo4jGraphService:
 
                 return True
 
-        except Exception as e:
-            logger.error(f"Failed to create relationship: {e}")
-            return False
+        result = self._run_with_breaker(_do_create)
+        return result is not None and result is not False
+
+    def batch_create_entities(
+        self,
+        entities: List[Dict[str, Any]],
+    ) -> int:
+        """
+        Batch create or update multiple entity nodes in a single Cypher query.
+        Uses UNWIND + MERGE for a single round-trip instead of N individual session.run() calls.
+
+        Args:
+            entities: List of dicts with keys: name, entity_type, description, metadata
+
+        Returns:
+            Number of entities successfully processed
+        """
+        if not self.driver or not entities:
+            return 0
+
+        def _do_batch():
+            with self.driver.session() as session:
+                query = """
+                UNWIND $entities AS ent
+                MERGE (e:Entity {user_id: $user_id, name: ent.name, type: ent.entity_type})
+                SET e.description = COALESCE(ent.description, e.description),
+                    e.metadata = COALESCE(ent.metadata, e.metadata),
+                    e.updated_at = timestamp()
+                RETURN count(e) AS count
+                """
+                result = session.run(query, user_id=self.user_id, entities=entities)
+                record = result.single()
+                return record["count"] if record else 0
+
+        result = self._run_with_breaker(_do_batch)
+        return result or 0
+
+    def batch_create_relationships(
+        self,
+        relationships: List[Dict[str, Any]],
+    ) -> int:
+        """
+        Batch create multiple relationships in a single Cypher query.
+        Uses UNWIND + MATCH + MERGE for one round-trip instead of N individual session.run() calls.
+
+        Args:
+            relationships: List of dicts with keys: source_name, target_name, relationship_type, weight, metadata
+
+        Returns:
+            Number of relationships successfully processed
+        """
+        if not self.driver or not relationships:
+            return 0
+
+        def _do_batch():
+            with self.driver.session() as session:
+                query = """
+                UNWIND $relationships AS rel
+                MATCH (source:Entity {user_id: $user_id, name: rel.source_name})
+                MATCH (target:Entity {user_id: $user_id, name: rel.target_name})
+                MERGE (source)-[r:RELATIONSHIP {type: rel.relationship_type}]->(target)
+                SET r.weight = COALESCE(rel.weight, r.weight, 1.0),
+                    r.metadata = COALESCE(rel.metadata, r.metadata, {}),
+                    r.created_at = COALESCE(r.created_at, timestamp())
+                RETURN count(r) AS count
+                """
+                result = session.run(query, user_id=self.user_id, relationships=relationships)
+                record = result.single()
+                return record["count"] if record else 0
+
+        result = self._run_with_breaker(_do_batch)
+        return result or 0
 
     def find_similar_concepts(self, concept_name: str, threshold: float = 0.8) -> List[str]:
         """

@@ -11,7 +11,7 @@ from app.database.connection import get_db
 from app.schemas import AuraQuery, AuraMessageResponse
 from app.models import User
 from app.services.technical_reasoning import TechnicalReasoningEngine
-from app.routes.auth import get_current_user
+from app.middleware.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 

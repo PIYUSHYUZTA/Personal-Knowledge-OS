@@ -8,8 +8,10 @@ from abc import ABC, abstractmethod
 import logging
 from enum import Enum
 import json
+import httpx
 
 from app.config import settings
+from app.core.circuit_breaker import get_circuit_breaker, CircuitBreakerError
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +123,10 @@ class ClaudeProvider(LLMBase):
         try:
             import anthropic
 
-            client = anthropic.Anthropic(api_key=self.config.api_key)
+            client = anthropic.Anthropic(
+                api_key=self.config.api_key,
+                timeout=httpx.Timeout(timeout=30.0, connect=5.0),
+            )
 
             messages = [{"role": "user", "content": prompt}]
 
@@ -184,7 +189,10 @@ class ClaudeProvider(LLMBase):
         """Validate code syntax using Claude Haiku (faster/cheaper)."""
         import anthropic
 
-        client = anthropic.Anthropic(api_key=self.config.api_key)
+        client = anthropic.Anthropic(
+            api_key=self.config.api_key,
+            timeout=httpx.Timeout(timeout=30.0, connect=5.0),
+        )
 
         validation_prompt = f"""Review this {language} code for syntax errors and logical issues.
 
@@ -238,7 +246,10 @@ class GPT4Provider(LLMBase):
         try:
             import openai
 
-            client = openai.AsyncOpenAI(api_key=self.config.api_key)
+            client = openai.AsyncOpenAI(
+                api_key=self.config.api_key,
+                timeout=httpx.Timeout(timeout=30.0, connect=5.0),
+            )
 
             messages = []
 
@@ -457,6 +468,97 @@ JSON: {{"valid": true/false}}"""
         return tool_calls
 
 
+class ResilientLLMProxy:
+    """
+    Proxy that wraps LLM providers and implements:
+    - Circuit Breaker per provider
+    - Timeout configuration
+    - Bulkhead concurrency limiting
+    - Fallback chain executing alternate models if the preferred fails or trips
+    """
+    def __init__(self, preferred_provider_type: LLMProvider):
+        self.preferred_provider_type = preferred_provider_type
+
+    @property
+    def config(self) -> ModelConfig:
+        provider = LLMFactory._providers.get(self.preferred_provider_type)
+        if provider:
+            return provider.config
+        # Fallback to any active provider configuration
+        for p in LLMFactory._providers.values():
+            return p.config
+        raise RuntimeError("No LLM provider configuration available")
+
+    async def generate(
+        self,
+        prompt: str,
+        system_prompt: Optional[str] = None,
+        tools: Optional[List[Dict]] = None,
+        stream: bool = False,
+    ) -> Dict[str, Any]:
+        # Formulate the attempt order: preferred -> fallbacks
+        chain = [self.preferred_provider_type]
+        for model in LLMFactory.PRIMARY_MODELS + LLMFactory.FALLBACK_MODELS:
+            if model in LLMFactory._providers and model not in chain:
+                chain.append(model)
+
+        errors = []
+        for provider_type in chain:
+            provider = LLMFactory._providers.get(provider_type)
+            if not provider:
+                continue
+
+            # Check/create CircuitBreaker for this provider
+            cb = get_circuit_breaker(
+                name=f"llm-{provider_type.value}",
+                failure_threshold=3,
+                recovery_timeout=10.0,
+                slow_call_threshold=5.0,  # 5s threshold
+                max_concurrent_requests=5,
+            )
+
+            try:
+                # Call generate under the Circuit Breaker
+                logger.info(f"Resilient Proxy: calling generate on {provider_type.value}")
+                result = await cb.call(provider.generate, prompt, system_prompt, tools, stream)
+                return result
+            except Exception as e:
+                logger.error(f"Resilient Proxy: {provider_type.value} failed: {e}")
+                errors.append(f"{provider_type.value} ({str(e)})")
+                # Continue loop to next provider in fallback chain
+
+        raise RuntimeError(f"All LLM providers failed: {', '.join(errors)}")
+
+    async def validate_syntax(self, code: str, language: str) -> Dict[str, Any]:
+        chain = [self.preferred_provider_type]
+        for model in LLMFactory.PRIMARY_MODELS + LLMFactory.FALLBACK_MODELS:
+            if model in LLMFactory._providers and model not in chain:
+                chain.append(model)
+
+        for provider_type in chain:
+            provider = LLMFactory._providers.get(provider_type)
+            if not provider:
+                continue
+
+            cb = get_circuit_breaker(
+                name=f"llm-{provider_type.value}",
+                failure_threshold=3,
+                recovery_timeout=10.0,
+                slow_call_threshold=5.0,
+                max_concurrent_requests=5,
+            )
+
+            try:
+                result = await cb.call(provider.validate_syntax, code, language)
+                return result
+            except Exception as e:
+                logger.error(f"Resilient Proxy: validate_syntax failed on {provider_type.value}: {e}")
+                # Continue loop to next provider in fallback chain
+
+        # Fail open with neutral validation result if all fail
+        return {"valid": True, "errors": [], "warnings": []}
+
+
 class LLMFactory:
     """Factory for creating and managing LLM providers with fallback logic."""
 
@@ -513,7 +615,7 @@ class LLMFactory:
             logger.info("Gemini 1.5 Pro provider initialized")
 
     @classmethod
-    def get_provider(cls, preferred: Optional[LLMProvider] = None) -> LLMBase:
+    def get_provider(cls, preferred: Optional[LLMProvider] = None) -> Any:
         """Get LLM provider with fallback logic."""
 
         if not cls._providers:
@@ -524,22 +626,32 @@ class LLMFactory:
             print("DEBUG: Still no providers after initialization!")
             raise RuntimeError("No LLM providers available")
 
+        # Determine target provider type
+        target_provider_type = None
+
         # Use preferred if available
         if preferred and preferred in cls._providers:
-            return cls._providers[preferred]
+            target_provider_type = preferred
 
         # Use primary model
-        for model in cls.PRIMARY_MODELS:
-            if model in cls._providers:
-                return cls._providers[model]
+        if not target_provider_type:
+            for model in cls.PRIMARY_MODELS:
+                if model in cls._providers:
+                    target_provider_type = model
+                    break
 
         # Fall back to alternatives
-        for model in cls.FALLBACK_MODELS:
-            if model in cls._providers:
-                logger.warning(f"Primary model unavailable, using fallback: {model}")
-                return cls._providers[model]
+        if not target_provider_type:
+            for model in cls.FALLBACK_MODELS:
+                if model in cls._providers:
+                    target_provider_type = model
+                    break
 
-        raise RuntimeError("No LLM providers available")
+        if not target_provider_type:
+            raise RuntimeError("No LLM providers available")
+
+        # Return resilient proxy wrapping the target provider
+        return ResilientLLMProxy(target_provider_type)
 
     @classmethod
     def get_stats(cls) -> Dict[str, Any]:

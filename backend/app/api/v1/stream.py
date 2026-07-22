@@ -4,7 +4,7 @@ Token-by-token streaming of AI responses with agentic tool use.
 Phase 7a: Includes GraphUpdateBroadcaster for real-time knowledge graph updates.
 """
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, Depends
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 import logging
 import json
@@ -352,7 +352,7 @@ async def websocket_query_stream(
 
 
 @router.get("/stream/status")
-async def stream_status(token: str = Query(None)):
+async def stream_status(token: str = Query(..., min_length=1)):
     """
     Get streaming engine status and active connections.
     """
@@ -361,7 +361,10 @@ async def stream_status(token: str = Query(None)):
 
         payload = verify_jwt(token)
         if not payload:
-            return {"status": "unauthorized"}
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Unauthorized",
+            )
 
         user_id = payload.get("sub")
 
@@ -373,9 +376,14 @@ async def stream_status(token: str = Query(None)):
             ),
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error getting stream status: {e}")
-        return {"status": "error", "detail": str(e)}
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve stream status",
+        )
 
 
 # ============================================================================

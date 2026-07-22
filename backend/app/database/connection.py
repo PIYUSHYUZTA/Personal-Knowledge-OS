@@ -30,6 +30,9 @@ if is_sqlite:
     engine_kwargs["poolclass"] = StaticPool
 else:
     # PostgreSQL pool settings
+    engine_kwargs["pool_timeout"] = 10   # Wait max 10s for a connection from the pool
+    engine_kwargs["pool_recycle"] = 1800 # Recycle connections after 30 min
+    engine_kwargs["pool_pre_ping"] = True
     if settings.DEBUG:
         engine_kwargs["poolclass"] = NullPool
     else:
@@ -40,6 +43,18 @@ engine = create_engine(
     settings.DATABASE_URL,
     **engine_kwargs,
 )
+
+# ── Statement timeout: kill queries that run longer than 15s ──
+@event.listens_for(engine, "connect")
+def _set_statement_timeout(dbapi_conn, connection_record):
+    """Set a per-connection statement timeout so slow queries don't hold threads forever."""
+    if not is_sqlite:
+        try:
+            cursor = dbapi_conn.cursor()
+            cursor.execute("SET statement_timeout = 15000")  # 15 seconds
+            cursor.close()
+        except Exception:
+            pass  # Non-PostgreSQL or connection already closed
 
 # SQLAlchemy session factory
 SessionLocal = sessionmaker(

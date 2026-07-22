@@ -138,8 +138,9 @@ class KnowledgeDistillationEngine:
             KnowledgeChunk.user_id == self.user_id,
             KnowledgeChunk.created_at < cutoff_date,
         )
-        if hasattr(KnowledgeChunk, "is_archived"):
-            query = query.filter(KnowledgeChunk.is_archived == False)
+        # NOTE: KnowledgeChunk has no is_archived/archived_at columns today, so
+        # we do not filter by archive status here. If those columns are added
+        # later, add `query.filter(KnowledgeChunk.is_archived == False)` here.
 
         candidates = query.all()
 
@@ -277,16 +278,14 @@ SYNTHESIS:"""
                     }
                 )
 
-            # Archive original chunks
-            for chunk_id in master_node.source_chunks:
-                chunk = self.db_session.query(KnowledgeChunk).filter(
-                    KnowledgeChunk.id == UUID(chunk_id)
-                ).first()
-                if chunk:
-                    if hasattr(chunk, "is_archived"):
-                        chunk.is_archived = True
-                    if hasattr(chunk, "archived_at"):
-                        chunk.archived_at = datetime.utcnow()
+            # NOTE: Previously this looped over every source chunk, issued a
+            # SELECT per chunk, and tried to set is_archived/archived_at. Those
+            # columns are not declared on KnowledgeChunk, so every UPDATE was a
+            # no-op while still costing N round trips. The loop is removed; if
+            # archive columns are added to the model later, replace this with a
+            # single set-based update, e.g.:
+            #   update(KnowledgeChunk).where(KnowledgeChunk.id.in_(chunk_ids)) \
+            #       .values(is_archived=True, archived_at=datetime.utcnow())
 
             self.db_session.commit()
 
@@ -305,12 +304,9 @@ SYNTHESIS:"""
             KnowledgeChunk.user_id == self.user_id
         ).count()
 
+        # KnowledgeChunk has no is_archived column, so archived_chunks is always 0.
+        # If archive columns are added later, restore a count() query here.
         archived_chunks = 0
-        if hasattr(KnowledgeChunk, "is_archived"):
-            archived_chunks = self.db_session.query(KnowledgeChunk).filter(
-                KnowledgeChunk.user_id == self.user_id,
-                KnowledgeChunk.is_archived == True,
-            ).count()
 
         # Estimate efficiency gains
         compression_ratio = archived_chunks / max(1, total_chunks)

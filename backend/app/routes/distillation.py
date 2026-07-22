@@ -44,7 +44,7 @@ async def trigger_distillation(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         engine = KnowledgeDistillationEngine(user_id, db_session)
@@ -86,7 +86,7 @@ async def get_distillation_metrics(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         engine = KnowledgeDistillationEngine(user_id, db_session)

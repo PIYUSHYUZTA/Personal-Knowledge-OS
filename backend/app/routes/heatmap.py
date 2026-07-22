@@ -4,8 +4,11 @@ Knowledge Map Heatmap API Endpoints.
 Exposes expertise heatmaps and cluster analysis for 3D visualization.
 """
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
-from pydantic import BaseModel, Field
+import html
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
@@ -23,6 +26,11 @@ router = APIRouter(prefix="/api/heatmap", tags=["Heatmap"])
 class InteractionHitRequest(BaseModel):
     entity_name: str = Field(..., min_length=1, max_length=500)
     hit_weight: float = Field(default=1.0, ge=0.0, le=10.0)
+
+    @field_validator("entity_name")
+    @classmethod
+    def sanitize_entity_name(cls, value: str) -> str:
+        return html.escape(value.strip())
 
 
 # ---------------------------------------------------------------------------
@@ -57,7 +65,7 @@ async def record_node_interaction(
     except ValueError as e:
         raise HTTPException(status_code=401, detail=str(e))
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     from app.services.knowledge_service import KnowledgeService
     KnowledgeService.record_interaction_hit(
@@ -76,7 +84,7 @@ async def record_node_interaction(
 @router.post("/apply-decay")
 async def run_knowledge_decay(
     authorization: str = Header(..., alias="Authorization"),
-    half_life_days: float = 14.0,
+    half_life_days: float = Query(14.0, gt=0.0, le=365.0),
     db_session: Session = Depends(get_db),
 ):
     """
@@ -100,7 +108,7 @@ async def run_knowledge_decay(
     except ValueError as e:
         raise HTTPException(status_code=401, detail=str(e))
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     from app.services.knowledge_service import KnowledgeService
     updated = KnowledgeService.apply_knowledge_decay(
@@ -114,7 +122,7 @@ async def run_knowledge_decay(
 @router.get("/expertise")
 async def get_expertise_heatmap(
     token: str,
-    days: int = 30,
+    days: int = Query(30, ge=1, le=365),
     db_session: Session = Depends(get_db),
 ):
     """
@@ -146,7 +154,7 @@ async def get_expertise_heatmap(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         analytics = get_query_analytics(user_id, db_session)
@@ -187,7 +195,7 @@ async def get_expertise_clusters(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         analytics = get_query_analytics(user_id, db_session)
@@ -228,7 +236,7 @@ async def get_expertise_summary(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         analytics = get_query_analytics(user_id, db_session)
@@ -291,7 +299,7 @@ async def get_enhanced_knowledge_map(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         from app.services.graph_service import get_graph_service
@@ -360,8 +368,13 @@ async def get_enhanced_knowledge_map(
 
 
 class InteractionLegacyRequest(BaseModel):
-    concept_name: str
-    interaction_type: str = "click"
+    concept_name: str = Field(..., min_length=1, max_length=500)
+    interaction_type: Literal["click", "search", "view"] = "click"
+
+    @field_validator("concept_name")
+    @classmethod
+    def sanitize_concept_name(cls, value: str) -> str:
+        return html.escape(value.strip())
 
 @router.post("/interaction")
 async def record_node_interaction_legacy(

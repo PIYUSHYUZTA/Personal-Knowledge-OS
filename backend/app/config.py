@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
 from typing import Optional
 import os
 
@@ -35,8 +36,10 @@ class Settings(BaseSettings):
 
     # Security & JWT
     SECRET_KEY: str = ""
+    JWT_REFRESH_SECRET: Optional[str] = None
+    JWT_ISSUER: str = "pkos-api"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # MPC (Multi-Party Computation) - Phase 2
@@ -134,7 +137,51 @@ class Settings(BaseSettings):
     LOG_FORMAT: str = "json"  # "json" or "text"
 
     # CORS
-    CORS_ORIGINS: list = ["http://localhost:3000", "http://localhost:5173"]
+    # Stored as raw string to avoid pydantic-settings list parsing issues during alembic import time.
+    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173"
+
+    # Response Compression
+    COMPRESSION_ENABLED: bool = True
+    COMPRESSION_MIN_SIZE: int = 256       # Minimum response body size in bytes to trigger compression
+    COMPRESSION_LEVEL: int = 6            # gzip compress level (1=fast, 9=max)
+
+    @field_validator("SECRET_KEY")
+    @classmethod
+    def validate_secret_key(cls, value: str) -> str:
+        if len((value or "").strip()) < 32:
+            raise ValueError("SECRET_KEY must be at least 32 characters long")
+        return value
+
+    @field_validator("JWT_REFRESH_SECRET")
+    @classmethod
+    def validate_refresh_secret(cls, value: Optional[str], info) -> Optional[str]:
+        if value is None:
+            return None
+        refresh_secret = value.strip()
+        if not refresh_secret:
+            return None
+        if len(refresh_secret) < 32:
+            raise ValueError("JWT_REFRESH_SECRET must be at least 32 characters long")
+
+        access_secret = (info.data.get("SECRET_KEY") or "").strip()
+        if access_secret and refresh_secret == access_secret:
+            raise ValueError("JWT_REFRESH_SECRET must differ from SECRET_KEY")
+
+        return refresh_secret
+
+    @property
+    def cors_origins(self) -> list[str]:
+        v = (self.CORS_ORIGINS or "").strip()
+        if not v:
+            return []
+
+        # JSON list
+        if v.startswith("[") and v.endswith("]"):
+            import json
+            return json.loads(v)
+
+        # CSV string
+        return [i.strip() for i in v.split(",") if i.strip()]
 
     # Feature Flags
     FEATURE_KNOWLEDGE_GRAPH: bool = True

@@ -14,14 +14,14 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from starlette.middleware.gzip import GZipMiddleware
+from app.middleware.compression import SafeCompressionMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from contextlib import asynccontextmanager
 import logging
 
 from app.config import settings
 from app.database.connection import init_db
-from app.routes import auth, health
+from app.routes import auth, health, users
 from app.core.security_hardening import SecurityMiddleware, RateLimiter
 
 # Optional imports - gracefully degrade if not installed
@@ -54,13 +54,15 @@ logger = logging.getLogger(__name__)
 
 
 class JSONEnvelopeMiddleware(BaseHTTPMiddleware):
-    """ASGI middleware that normalizes completed JSON HTTP responses."""
+    """ASGI middleware that normalizes completed JSON HTTP responses to a consistent envelope."""
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path.startswith(("/api/docs", "/api/redoc", "/api/openapi.json")):
             return await call_next(request)
 
         response = await call_next(request)
+
+        # Leave empty/no-content responses alone.
         if response.status_code in (status.HTTP_204_NO_CONTENT, status.HTTP_304_NOT_MODIFIED):
             return response
 
@@ -72,7 +74,8 @@ class JSONEnvelopeMiddleware(BaseHTTPMiddleware):
         headers.pop("content-length", None)
 
         try:
-            payload = json.loads(body.decode() or "null")
+            decoded = body.decode() if body else ""
+            payload = json.loads(decoded or "null")
         except (UnicodeDecodeError, json.JSONDecodeError):
             return Response(
                 content=body,
@@ -81,19 +84,54 @@ class JSONEnvelopeMiddleware(BaseHTTPMiddleware):
                 media_type=response.media_type,
             )
 
-        if isinstance(payload, dict) and "success" in payload:
-            normalized = payload
-        elif response.status_code < 400:
-            message_text = payload.get("message", "OK") if isinstance(payload, dict) else "OK"
-            normalized = {"success": True, "data": payload, "message": message_text}
-            if isinstance(payload, dict):
-                normalized.update(payload)
-        else:
-            normalized = payload
+        # If an endpoint already returned the correct envelope, keep it.
+        if isinstance(payload, dict) and payload.get("success") in (True, False):
+            return JSONResponse(
+                content=payload,
+                status_code=response.status_code,
+                headers=headers,
+            )
 
+        http_code = response.status_code
+        is_success = http_code < 400
+
+        if is_success:
+            # Best-effort message extraction.
+            message_text = (
+                payload.get("message") if isinstance(payload, dict) and isinstance(payload.get("message"), str)
+                else "OK"
+            )
+            data = payload
+            envelope = {"success": True, "data": data, "message": message_text}
+            return JSONResponse(
+                content=envelope,
+                status_code=http_code,
+                headers=headers,
+            )
+
+        # Error responses: enforce shape.
+        if isinstance(payload, dict):
+            message_text = (
+                payload.get("message")
+                if isinstance(payload.get("message"), str)
+                else "Request failed"
+            )
+            code = payload.get("code") if isinstance(payload.get("code"), int) else http_code
+            envelope = {"success": False, "message": message_text, "code": code}
+            # Preserve extra details only under `data` to keep a stable response contract.
+            details = payload.get("details")
+            if details is not None:
+                envelope["data"] = {"details": details}
+            return JSONResponse(
+                content=envelope,
+                status_code=http_code,
+                headers=headers,
+            )
+
+        envelope = {"success": False, "message": "Request failed", "code": http_code}
         return JSONResponse(
-            content=normalized,
-            status_code=response.status_code,
+            content=envelope,
+            status_code=http_code,
             headers=headers,
         )
 
@@ -109,7 +147,7 @@ async def lifespan(app: FastAPI):
     # STARTUP
     logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
     logger.info(f"Debug mode: {settings.DEBUG}")
-    logger.info(f"Database URL: {settings.DATABASE_URL}")
+    logger.info(f"Database backend: {settings.DATABASE_URL.split(':', 1)[0]}")
     logger.info(f"Upload directory: {settings.UPLOAD_DIR}")
 
     # Initialize database
@@ -117,7 +155,9 @@ async def lifespan(app: FastAPI):
         init_db()
         logger.info("Database initialized successfully")
     except Exception as e:
-        logger.error(f"Database initialization failed: {e}")
+        # Keep server booting even if DB is not reachable (local dev / missing Postgres).
+        # This avoids startup failures and prevents noisy ERROR logs on boot.
+        logger.warning(f"Database initialization failed (continuing without DB): {e}")
 
     # Initialize LLM Factory (Multi-Model Support)
     if _HAS_LLM:
@@ -235,12 +275,60 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        # Spec requirement: return 400 for invalid inputs.
+        path = request.url.path
+        
+        # Intercept validation errors for authentication endpoints to prevent data/field leakage
+        if path in ("/auth/register", "/auth/login"):
+            client_ip = request.client.host if request.client else "unknown"
+            user_agent = request.headers.get("user-agent", "unknown")
+            
+            # Read request body to log submission (redacting sensitive fields)
+            try:
+                body = await request.json()
+                def redact_payload(payload):
+                    if not isinstance(payload, dict):
+                        return payload
+                    redacted = dict(payload)
+                    sensitive_keys = {"password", "accessKey", "refreshToken", "refresh_token", "access_key", "password_hash"}
+                    for k in redacted:
+                        if k in sensitive_keys:
+                            redacted[k] = "[REDACTED]"
+                        elif isinstance(redacted[k], dict):
+                            redacted[k] = redact_payload(redacted[k])
+                    return redacted
+                redacted_payload = redact_payload(body)
+            except Exception:
+                redacted_payload = "[invalid or unparseable json]"
+
+            # Log rejected submission as a warning
+            errors = exc.errors()
+            logger.warning(
+                "SECURITY_ALERT: Auth input validation rejected. Path: %s, IP: %s, UA: %s, Errors: %s, Payload: %s",
+                path,
+                client_ip,
+                user_agent,
+                errors,
+                redacted_payload
+            )
+            
+            # Keep error messages generic and suppress details
+            message = "Registration failed" if path == "/auth/register" else "Incorrect email or password"
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={
+                    "success": False,
+                    "message": message,
+                    "code": status.HTTP_400_BAD_REQUEST,
+                },
+            )
+
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_400_BAD_REQUEST,
             content={
                 "success": False,
                 "message": "Invalid request",
-                "code": status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "code": status.HTTP_400_BAD_REQUEST,
                 "details": exc.errors(),
             },
         )
@@ -267,15 +355,20 @@ def create_app() -> FastAPI:
     # CORS
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
+        allow_origins=settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
+        allow_headers=["Content-Type", "Authorization"],
     )
 
     app.add_middleware(JSONEnvelopeMiddleware)
-    # GZIP compression
-    app.add_middleware(GZipMiddleware, minimum_size=1000)
+    # Response compression (brotli > gzip, only for compressible content types)
+    if settings.COMPRESSION_ENABLED:
+        app.add_middleware(
+            SafeCompressionMiddleware,
+            minimum_size=settings.COMPRESSION_MIN_SIZE,
+            compresslevel=settings.COMPRESSION_LEVEL,
+        )
 
     # ========================================================================
     # ROUTES
@@ -286,6 +379,7 @@ def create_app() -> FastAPI:
 
     # Authentication (always available)
     app.include_router(auth.router)
+    app.include_router(users.router)
 
     # Optional routes — each wrapped in try/except so missing deps don't crash the app
     def _safe_include(module_path: str, attr: str = "router"):

@@ -17,7 +17,18 @@ import httpx
 import json
 from datetime import datetime
 
+from app.core.circuit_breaker import get_circuit_breaker, CircuitBreakerError
+
 logger = logging.getLogger(__name__)
+
+# Circuit breaker for Ollama: trip if local inference is down or overloaded
+_ollama_breaker = get_circuit_breaker(
+    name="ollama",
+    failure_threshold=3,
+    recovery_timeout=20.0,
+    slow_call_threshold=15.0,
+    max_concurrent_requests=3,
+)
 
 
 class InferenceRoute(str, Enum):
@@ -63,16 +74,23 @@ class LocalInferenceEngine:
     async def check_availability(self) -> bool:
         """Check if Ollama service is running and models loaded."""
         try:
-            response = await self.client.get(f"{self.ollama_host}/api/tags")
-            if response.status_code == 200:
-                data = response.json()
-                self.available_models = [m["name"] for m in data.get("models", [])]
-                self.is_available = bool(self.available_models)
-                logger.info(f"✅ Ollama available. Models: {self.available_models}")
-                return True
-            else:
-                logger.warning(f"⚠️ Ollama returned status {response.status_code}")
-                return False
+            async def _check():
+                response = await self.client.get(f"{self.ollama_host}/api/tags")
+                if response.status_code == 200:
+                    data = response.json()
+                    self.available_models = [m["name"] for m in data.get("models", [])]
+                    self.is_available = bool(self.available_models)
+                    logger.info(f"✅ Ollama available. Models: {self.available_models}")
+                    return True
+                else:
+                    logger.warning(f"⚠️ Ollama returned status {response.status_code}")
+                    return False
+
+            return await _ollama_breaker.call(_check)
+        except CircuitBreakerError as e:
+            logger.warning(f"Ollama circuit breaker open: {e}")
+            self.is_available = False
+            return False
         except Exception as e:
             logger.warning(f"⚠️ Ollama not available: {e}")
             self.is_available = False
@@ -110,7 +128,7 @@ class LocalInferenceEngine:
         else:
             full_prompt = prompt
 
-        try:
+        async def _generate():
             start_time = datetime.utcnow()
 
             response = await self.client.post(
@@ -140,6 +158,11 @@ class LocalInferenceEngine:
                 "stop_reason": "length" if result.get("done") else "stop",
             }
 
+        try:
+            return await _ollama_breaker.call(_generate)
+        except CircuitBreakerError as e:
+            logger.warning(f"Ollama circuit breaker open: {e}")
+            return {"error": "Local inference temporarily unavailable", "content": ""}
         except Exception as e:
             logger.error(f"Local inference error: {e}")
             return {"error": str(e), "content": ""}
@@ -292,6 +315,8 @@ class HybridInferenceGateway:
             decision["model"] = result.get("model", "unknown")
 
         else:  # CLOUD
+            if not self.cloud_provider:
+                raise RuntimeError("Cloud LLM provider is not configured or available")
             result = await self.cloud_provider.generate(
                 prompt=prompt,
                 system_prompt=system_prompt,

@@ -27,7 +27,7 @@ Pillow
 
 # Security & Authentication
 python-jose[cryptography]
-passlib[bcrypt]
+argon2-cffi
 cryptography
 
 # Neo4j (Knowledge Graph - Optional Phase 2)
@@ -47,6 +47,7 @@ RestrictedPython
 beautifulsoup4
 lxml
 httpx
+brotli
 ollama
 langgraph
 langchain

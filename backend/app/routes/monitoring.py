@@ -4,11 +4,9 @@ Model Monitoring & Metrics API Endpoints.
 Provides real-time access to LLM usage statistics, costs, and provider performance metrics.
 """
 
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, HTTPException, Path, status
 from typing import Optional
 
-from app.database.connection import get_db
 from app.services.model_monitor import (
     get_usage_tracker,
     get_selection_optimizer,
@@ -41,7 +39,9 @@ async def get_llm_usage_stats():
 
 
 @router.get("/llm-usage/{model_id}")
-async def get_model_specific_stats(model_id: str):
+async def get_model_specific_stats(
+    model_id: str = Path(..., min_length=1, max_length=200),
+):
     """
     Get statistics for a specific model.
 
@@ -55,7 +55,10 @@ async def get_model_specific_stats(model_id: str):
     metrics = tracker.get_provider_metrics(model_id)
 
     if not metrics:
-        return {"error": f"No metrics found for {model_id}"}
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No metrics found for {model_id}",
+        )
 
     return {
         "model_id": model_id,

@@ -9,6 +9,8 @@ import hmac
 import secrets
 from jose import JWTError, jwt
 import logging
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerifyMismatchError, VerificationError
 
 from app.config import settings
 
@@ -18,19 +20,68 @@ logger = logging.getLogger(__name__)
 # PASSWORD HASHING
 # ============================================================================
 
-import bcrypt
+_password_hasher = PasswordHasher(
+    time_cost=3,
+    memory_cost=65536,
+    parallelism=4,
+)
 
 def hash_password(password: str) -> str:
-    """Hash a plaintext password using bcrypt."""
-    salt = bcrypt.gensalt()
-    return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+    """Hash a plaintext password using Argon2id."""
+    return _password_hasher.hash(password)
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify a plaintext password against its hash."""
     try:
-        return bcrypt.checkpw(plain_password.encode('utf-8'), hashed_password.encode('utf-8'))
-    except ValueError:
+        return _password_hasher.verify(hashed_password, plain_password)
+    except (VerifyMismatchError, InvalidHashError, VerificationError):
         return False
+
+def verify_password_and_check_rehash(plain_password: str, hashed_password: str) -> Tuple[bool, bool]:
+    """
+    Verify a plaintext password against its hash, supporting legacy hashes (bcrypt, MD5, SHA-1, plaintext).
+    Returns (is_valid, needs_rehash).
+    """
+    # 1. Standard Argon2id hash
+    if hashed_password.startswith("$argon2"):
+        try:
+            valid = _password_hasher.verify(hashed_password, plain_password)
+            return valid, False
+        except (VerifyMismatchError, InvalidHashError, VerificationError):
+            return False, False
+
+    # 2. Bcrypt hash (starts with $2a$, $2b$, or $2y$)
+    if hashed_password.startswith(("$2a$", "$2b$", "$2y$")):
+        try:
+            import bcrypt
+            # Verify using bcrypt
+            valid = bcrypt.checkpw(plain_password.encode(), hashed_password.encode())
+            return valid, True
+        except ImportError:
+            logger.warning("bcrypt library is not installed. Cannot verify bcrypt hash.")
+            return False, False
+        except Exception:
+            return False, False
+
+    # 3. Legacy MD5 hash (32-character hexadecimal)
+    is_md5 = len(hashed_password) == 32 and all(c in "0123456789abcdefABCDEF" for c in hashed_password)
+    if is_md5:
+        computed = hashlib.md5(plain_password.encode()).hexdigest()
+        if hmac.compare_digest(computed.encode(), hashed_password.lower().encode()):
+            return True, True
+
+    # 4. Legacy SHA-1 hash (40-character hexadecimal)
+    is_sha1 = len(hashed_password) == 40 and all(c in "0123456789abcdefABCDEF" for c in hashed_password)
+    if is_sha1:
+        computed = hashlib.sha1(plain_password.encode()).hexdigest()
+        if hmac.compare_digest(computed.encode(), hashed_password.lower().encode()):
+            return True, True
+
+    # 5. Legacy Plaintext storage (fallback)
+    if hmac.compare_digest(plain_password.encode(), hashed_password.encode()):
+        return True, True
+
+    return False, False
 
 # ============================================================================
 # JWT TOKEN MANAGEMENT
@@ -41,22 +92,36 @@ def create_access_token(
     expires_delta: Optional[timedelta] = None
 ) -> Tuple[str, datetime]:
     """
-    Create a JWT access token.
+    Create a JWT access token with standard claims.
+
+    Token contains:
+    - iss: issuer (app name)
+    - sub: subject (user ID)
+    - iat: issued at timestamp
+    - exp: expiration timestamp
+    - jti: unique token ID
+    - type: token type ("access")
 
     Returns:
         (token, expiration_datetime)
     """
     to_encode = data.copy()
 
+    now = datetime.now(timezone.utc)
     if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
+        expire = now + expires_delta
     else:
-        expire = datetime.now(timezone.utc) + timedelta(
+        expire = now + timedelta(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
         )
 
-    to_encode.update({"exp": expire})
-    to_encode.setdefault("jti", secrets.token_urlsafe(16))
+    to_encode.update({
+        "iss": settings.JWT_ISSUER,
+        "iat": now,
+        "exp": expire,
+        "jti": secrets.token_urlsafe(16),
+        "type": "access",
+    })
 
     encoded_jwt = jwt.encode(
         to_encode,
@@ -65,35 +130,80 @@ def create_access_token(
     )
 
     return encoded_jwt, expire
+
 
 def create_refresh_token(data: dict) -> Tuple[str, datetime]:
-    """Create a JWT refresh token with longer expiration."""
+    """
+    Create a JWT refresh token with longer expiration.
+    Uses a separate refresh secret from the access token secret.
+
+    Token contains:
+    - iss: issuer (app name)
+    - sub: subject (user ID)
+    - iat: issued at timestamp
+    - exp: expiration timestamp
+    - jti: unique token ID
+    - type: token type ("refresh")
+
+    Returns:
+        (token, expiration_datetime)
+    """
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
-    to_encode.update({"exp": expire, "type": "refresh"})
-    to_encode.setdefault("jti", secrets.token_urlsafe(16))
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+
+    to_encode.update({
+        "iss": settings.JWT_ISSUER,
+        "iat": now,
+        "exp": expire,
+        "jti": secrets.token_urlsafe(16),
+        "type": "refresh",
+    })
+
+    refresh_secret = settings.JWT_REFRESH_SECRET or settings.SECRET_KEY
 
     encoded_jwt = jwt.encode(
         to_encode,
-        settings.SECRET_KEY,
+        refresh_secret,
         algorithm=settings.ALGORITHM
     )
 
     return encoded_jwt, expire
 
-def verify_token(token: str) -> Optional[dict]:
+
+def verify_token(token: str, expected_type: Optional[str] = None) -> Optional[dict]:
     """
     Verify a JWT token and extract claims.
+
+    Args:
+        token: JWT string to verify
+        expected_type: If set, validates token type matches ("access" or "refresh")
 
     Returns:
         Claims dict if valid, None if invalid
     """
     try:
-        payload = jwt.decode(
-            token,
-            settings.SECRET_KEY,
-            algorithms=[settings.ALGORITHM]
-        )
+        # Try decoding with access token secret first
+        try:
+            payload = jwt.decode(
+                token,
+                settings.SECRET_KEY,
+                algorithms=[settings.ALGORITHM]
+            )
+        except JWTError:
+            # Fall back to refresh secret if access secret fails
+            refresh_secret = settings.JWT_REFRESH_SECRET or settings.SECRET_KEY
+            payload = jwt.decode(
+                token,
+                refresh_secret,
+                algorithms=[settings.ALGORITHM]
+            )
+
+        # Validate token type if expected
+        if expected_type and payload.get("type") != expected_type:
+            logger.warning(f"Token type mismatch: expected={expected_type}, got={payload.get('type')}")
+            return None
+
         return payload
     except JWTError as e:
         logger.warning(f"Invalid token: {e}")

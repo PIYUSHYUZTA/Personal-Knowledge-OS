@@ -259,40 +259,93 @@ class FederatedSyncManager:
             # Queue for retry on next sync
 
     async def _apply_deltas(self, deltas: List[SyncDelta]):
-        """Apply deltas to local database."""
+        """Apply deltas to local database using batched operations."""
+        from sqlalchemy import update, delete
+
+        # Bucket deltas by operation type so we can batch them.
+        creates_chunk_ids = []  # IDs that we know don't exist locally (pre-check)
+        updates_to_apply = []
+        deletes_to_apply = []
+
         for delta in deltas:
             try:
                 chunk_id = UUID(delta.chunk_id)
-                chunk = self.db_session.query(KnowledgeChunk).filter(
-                    KnowledgeChunk.id == chunk_id,
-                    KnowledgeChunk.user_id == self.user_id,
-                ).first()
 
                 if delta.operation == "create":
-                    # New chunk from peer
-                    if not chunk:
-                        chunk = KnowledgeChunk(
-                            id=chunk_id,
-                            user_id=self.user_id,
-                            content=delta.content or "",
-                            source_id=None,
-                            is_archived=False,
-                        )
-                        self.db_session.add(chunk)
+                    # Defer to pre-check + batch insert after the loop
+                    # to avoid N SELECT queries.
+                    creates_chunk_ids.append(chunk_id)
 
                 elif delta.operation == "update":
-                    # Update from peer
-                    if chunk:
-                        chunk.content = delta.content or chunk.content
-                        chunk.updated_at = delta.timestamp
+                    updates_to_apply.append({
+                        "id": chunk_id,
+                        "chunk_text": delta.content or "",
+                        "updated_at": delta.timestamp,
+                    })
 
                 elif delta.operation == "delete":
-                    # Delete from peer
-                    if chunk:
-                        self.db_session.delete(chunk)
+                    deletes_to_apply.append(chunk_id)
 
             except Exception as e:
-                logger.warning(f"Error applying delta for {delta.chunk_id}: {e}")
+                logger.warning(f"Error batching delta for {delta.chunk_id}: {e}")
+
+        # ── BATCH 1: Creates ──────────────────────────────────────────
+        if creates_chunk_ids:
+            # Pre-check which IDs already exist (single query, not N)
+            existing_ids = set(
+                row[0] for row in self.db_session.query(KnowledgeChunk.id).filter(
+                    KnowledgeChunk.id.in_(creates_chunk_ids),
+                    KnowledgeChunk.user_id == self.user_id,
+                ).all()
+            )
+
+            new_chunks = []
+            for delta in deltas:
+                if delta.operation != "create":
+                    continue
+                cid = UUID(delta.chunk_id)
+                if cid in existing_ids:
+                    continue
+                new_chunks.append(
+                    KnowledgeChunk(
+                        id=cid,
+                        user_id=self.user_id,
+                        chunk_text=delta.content or "",
+                        source_id=None,
+                        chunk_index=0,
+                    )
+                )
+
+            if new_chunks:
+                # Chunk into batches of 500 to avoid oversized statements
+                batch_size = 500
+                for i in range(0, len(new_chunks), batch_size):
+                    self.db_session.bulk_save_objects(new_chunks[i:i + batch_size])
+                    self.db_session.flush()
+                logger.info(f"Batch-inserted {len(new_chunks)} chunks from sync")
+
+        # ── BATCH 2: Updates ──────────────────────────────────────────
+        if updates_to_apply:
+            # Use bulk_update_mappings in chunks to do ONE statement per chunk
+            # instead of N individual SELECT + flush.
+            batch_size = 500
+            for i in range(0, len(updates_to_apply), batch_size):
+                self.db_session.bulk_update_mappings(
+                    KnowledgeChunk,
+                    updates_to_apply[i:i + batch_size],
+                )
+                self.db_session.flush()
+            logger.info(f"Batch-updated {len(updates_to_apply)} chunks from sync")
+
+        # ── BATCH 3: Deletes ─────────────────────────────────────────
+        if deletes_to_apply:
+            self.db_session.execute(
+                delete(KnowledgeChunk).where(
+                    KnowledgeChunk.id.in_(deletes_to_apply),
+                    KnowledgeChunk.user_id == self.user_id,
+                )
+            )
+            logger.info(f"Batch-deleted {len(deletes_to_apply)} chunks from sync")
 
         self.db_session.commit()
 

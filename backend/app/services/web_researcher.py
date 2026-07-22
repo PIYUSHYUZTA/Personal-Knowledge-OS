@@ -70,7 +70,7 @@ class WebContentExtractor:
     @staticmethod
     async def fetch_url(url: str) -> Tuple[Optional[str], Dict[str, any]]:
         """
-        Fetch URL content with timeout and error handling.
+        Fetch URL content with timeout and error handling under a Circuit Breaker.
 
         Returns: (html_content, metadata)
         """
@@ -82,31 +82,50 @@ class WebContentExtractor:
             "error_message": None,
         }
 
-        try:
+        from app.core.circuit_breaker import get_circuit_breaker, CircuitBreakerError
+        import os
+
+        cb = get_circuit_breaker(
+            name="web-scraper",
+            failure_threshold=5,
+            recovery_timeout=20.0,
+            slow_call_threshold=float(os.getenv("WEB_CONTENT_TIMEOUT", "10.0")),
+            max_concurrent_requests=3,
+        )
+
+        async def perform_http_call():
             async with httpx.AsyncClient(timeout=settings.WEB_CONTENT_TIMEOUT) as client:
                 response = await client.get(
                     url,
                     headers={"User-Agent": settings.WEB_CONTENT_USER_AGENT},
                     follow_redirects=True,
                 )
+                return response
 
-                metadata["status_code"] = response.status_code
-                metadata["final_url"] = str(response.url)
-                metadata["content_type"] = response.headers.get("content-type", "text/html")
+        try:
+            # Execute HTTP call under the circuit breaker
+            response = await cb.call(perform_http_call)
 
-                # Check for success
-                if response.status_code != 200:
-                    metadata["error_message"] = f"HTTP {response.status_code}"
-                    return None, metadata
+            metadata["status_code"] = response.status_code
+            metadata["final_url"] = str(response.url)
+            metadata["content_type"] = response.headers.get("content-type", "text/html")
 
-                # Check content size
-                content_size = len(response.content)
-                if content_size > settings.WEB_CONTENT_MAX_SIZE:
-                    metadata["error_message"] = f"Content too large: {content_size} bytes"
-                    return None, metadata
+            # Check for success
+            if response.status_code != 200:
+                metadata["error_message"] = f"HTTP {response.status_code}"
+                return None, metadata
 
-                return response.text, metadata
+            # Check content size
+            content_size = len(response.content)
+            if content_size > settings.WEB_CONTENT_MAX_SIZE:
+                metadata["error_message"] = f"Content too large: {content_size} bytes"
+                return None, metadata
 
+            return response.text, metadata
+
+        except CircuitBreakerError as e:
+            metadata["error_message"] = f"Circuit breaker active: {str(e)}"
+            return None, metadata
         except httpx.TimeoutException:
             metadata["error_message"] = f"Timeout after {settings.WEB_CONTENT_TIMEOUT}s"
             return None, metadata

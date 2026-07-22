@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { motion, AnimatePresence } from 'framer-motion'
 import AuthBackground from '@/components/auth/AuthBackground'
+import { registerSchema } from '@/lib/validations'
 
 function getPasswordStrength(password: string): { score: number; label: string; color: string } {
   let score = 0
@@ -28,6 +29,7 @@ export default function RegisterPage() {
     password: '',
     full_name: '',
   })
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const passwordStrength = useMemo(() => getPasswordStrength(formData.password), [formData.password])
 
@@ -40,6 +42,19 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    const result = registerSchema.safeParse(formData)
+    if (!result.success) {
+      const errors: Record<string, string> = {}
+      for (const issue of result.error.issues) {
+        const field = issue.path[0] as string
+        if (!errors[field]) {
+          errors[field] = issue.message
+        }
+      }
+      setFieldErrors(errors)
+      return
+    }
+    setFieldErrors({})
     try {
       await register(formData.email, formData.username, formData.password, formData.full_name)
       // Redirect to login to verify
@@ -80,26 +95,29 @@ export default function RegisterPage() {
             <div className="grid grid-cols-2 gap-4">
                <div className="flex flex-col gap-1.5">
                   <label className="font-inter text-[9px] font-bold text-outline uppercase tracking-wider">Full Name</label>
-                  <input 
+                   <input 
                     className="w-full bg-white/5 border-b border-white/10 text-on-surface placeholder:text-outline/40 font-inter text-sm p-3 rounded-t focus:outline-none focus:border-secondary transition-all" 
                     name="full_name"
                     placeholder="John Doe" 
                     type="text"
                     value={formData.full_name}
-                    onChange={handleChange}
+                    onChange={(e) => { handleChange(e); setFieldErrors(prev => ({ ...prev, full_name: '' })) }}
                   />
                </div>
                <div className="flex flex-col gap-1.5">
                   <label className="font-inter text-[9px] font-bold text-outline uppercase tracking-wider">Username</label>
-                  <input 
+                   <input 
                     className="w-full bg-white/5 border-b border-white/10 text-on-surface placeholder:text-outline/40 font-inter text-sm p-3 rounded-t focus:outline-none focus:border-secondary transition-all" 
                     name="username"
                     placeholder="johndoe" 
                     type="text"
                     value={formData.username}
-                    onChange={handleChange}
+                    onChange={(e) => { handleChange(e); setFieldErrors(prev => ({ ...prev, username: '' })) }}
                     required
                   />
+                  {fieldErrors.username && (
+                    <p className="text-error text-[9px] uppercase tracking-wider font-bold mt-0.5">{fieldErrors.username}</p>
+                  )}
                </div>
             </div>
 
@@ -111,9 +129,12 @@ export default function RegisterPage() {
                 placeholder="operator@nexus.local" 
                 type="email"
                 value={formData.email}
-                onChange={handleChange}
+                onChange={(e) => { handleChange(e); setFieldErrors(prev => ({ ...prev, email: '' })) }}
                 required
               />
+              {fieldErrors.email && (
+                <p className="text-error text-[9px] uppercase tracking-wider font-bold mt-0.5">{fieldErrors.email}</p>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -124,9 +145,12 @@ export default function RegisterPage() {
                 placeholder="••••••••••••" 
                 type="password"
                 value={formData.password}
-                onChange={handleChange}
+                onChange={(e) => { handleChange(e); setFieldErrors(prev => ({ ...prev, password: '' })) }}
                 required
               />
+              {fieldErrors.password && (
+                <p className="text-error text-[9px] uppercase tracking-wider font-bold mt-0.5">{fieldErrors.password}</p>
+              )}
               {formData.password.length > 0 && (
                 <div className="flex items-center gap-2 mt-1">
                   <div className="flex-1 h-0.5 bg-white/10 rounded-full overflow-hidden">

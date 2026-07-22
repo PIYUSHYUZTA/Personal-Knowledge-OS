@@ -1,6 +1,10 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react'
+import React, { createContext, useContext, ReactNode } from 'react'
+import {
+  useAuraHistoryQuery,
+  useAuraStateQuery,
+  useSendMessageMutation,
+} from '@/hooks/useAuraQuery'
 import { AuraMessage, AuraState } from '@/types'
-import { auraAPI } from '@/services/api'
 
 interface AuraContextType {
   messages: AuraMessage[]
@@ -11,58 +15,38 @@ interface AuraContextType {
   getHistory: () => Promise<void>
   getState: () => Promise<void>
   clearError: () => void
+  addSystemMessage: (message: string) => Promise<void>
 }
 
 const AuraContext = createContext<AuraContextType | undefined>(undefined)
 
 export const AuraProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [messages, setMessages] = useState<AuraMessage[]>([])
-  const [auraState, setAuraState] = useState<AuraState | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const historyQuery = useAuraHistoryQuery()
+  const stateQuery = useAuraStateQuery()
+  const sendMutation = useSendMessageMutation()
+
+  const messages = historyQuery.data ?? []
+  const auraState = stateQuery.data ?? null
+  const isLoading = historyQuery.isLoading || stateQuery.isLoading || sendMutation.isPending
+  const error = historyQuery.error ? 'Failed to fetch history' : stateQuery.error ? 'Failed to fetch AURA state' : null
 
   const sendMessage = async (message: string) => {
-    setIsLoading(true)
-    setError(null)
-    try {
-      const response = await auraAPI.sendMessage(message)
-      setMessages([...messages, response])
-    } catch (err: any) {
-      setError('Failed to send message')
-      console.error('Send message error:', err)
-    } finally {
-      setIsLoading(false)
-    }
+    await sendMutation.mutateAsync(message)
   }
 
   const getHistory = async () => {
-    setIsLoading(true)
-    try {
-      const response = await auraAPI.getConversationHistory()
-      const messages = response.messages || response.conversations || []
-      setMessages(messages)
-    } catch (err: any) {
-      setError('Failed to fetch history')
-      console.error('Get history error:', err)
-    } finally {
-      setIsLoading(false)
-    }
+    await historyQuery.refetch()
   }
 
   const getState = async () => {
-    setIsLoading(true)
-    try {
-      const response = await auraAPI.getState()
-      setAuraState(response)
-    } catch (err: any) {
-      setError('Failed to fetch AURA state')
-      console.error('Get state error:', err)
-    } finally {
-      setIsLoading(false)
-    }
+    await stateQuery.refetch()
   }
 
-  const clearError = () => setError(null)
+  const addSystemMessage = async (message: string) => {
+    await sendMessage(message)
+  }
+
+  const clearError = () => {}
 
   return (
     <AuraContext.Provider
@@ -75,6 +59,7 @@ export const AuraProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         getHistory,
         getState,
         clearError,
+        addSystemMessage,
       }}
     >
       {children}

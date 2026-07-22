@@ -386,8 +386,12 @@ class RAGIngestionService:
                         "word_count": len(chunk_text.split()),
                     },
                 )
-                db.add(chunk)
                 chunks.append(chunk)
+
+            # Bulk save chunks in batches
+            batch_size = 500
+            for i in range(0, len(chunks), batch_size):
+                db.bulk_save_objects(chunks[i:i + batch_size], return_defaults=True)
 
             db.flush()  # Get chunk.ids
             logger.info(f"Created {len(chunks)} chunk records")
@@ -409,8 +413,11 @@ class RAGIngestionService:
                     embedding_vector=embedding_bytes,
                     model_version=settings.EMBEDDING_MODEL,
                 )
-                db.add(embedding)
                 embeddings.append(embedding)
+
+            # Bulk save embeddings in batches
+            for i in range(0, len(embeddings), batch_size):
+                db.bulk_save_objects(embeddings[i:i + batch_size])
 
             logger.info(f"Generated {len(embeddings)} embeddings")
 
@@ -495,8 +502,12 @@ class RAGIngestionService:
                         "word_count": len(chunk_text.split()),
                     },
                 )
-                db.add(chunk)
                 chunks.append(chunk)
+
+            # Bulk save chunks in batches
+            batch_size = 500
+            for i in range(0, len(chunks), batch_size):
+                db.bulk_save_objects(chunks[i:i + batch_size], return_defaults=True)
 
             db.flush()
 
@@ -514,8 +525,11 @@ class RAGIngestionService:
                     embedding_vector=embedding_bytes,
                     model_version=settings.EMBEDDING_MODEL,
                 )
-                db.add(embedding)
                 embeddings.append(embedding)
+
+            # Bulk save embeddings in batches
+            for i in range(0, len(embeddings), batch_size):
+                db.bulk_save_objects(embeddings[i:i + batch_size])
 
             source.chunks_count = len(chunks)
 

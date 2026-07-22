@@ -70,12 +70,20 @@ export default function AuraChat() {
 
                 {/* ── AURA Response ── */}
                 <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-[#FF5722] text-white flex items-center justify-center shrink-0 shadow-[0_0_10px_rgba(255,87,34,0.3)]">
+                  <div className={`w-8 h-8 rounded-lg text-white flex items-center justify-center shrink-0 shadow-[0_0_10px_rgba(255,87,34,0.3)] ${
+                    msg.error ? 'bg-red-500 shadow-red-500/20' : 'bg-[#FF5722]'
+                  }`}>
                     <Sparkles size={14} />
                   </div>
-                  <div className="bg-[#1A1B22]/80 backdrop-blur-sm border border-[#27272A]/80 rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] shadow-sm">
-                    <p className="text-sm text-[#ECECEF] leading-relaxed whitespace-pre-wrap">{msg.aura_response}</p>
-                    {msg.user_message && (
+                  <div className={`backdrop-blur-sm border rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] shadow-sm transition-all duration-300 ${
+                    msg.error ? 'border-red-500/40 bg-red-500/10' : msg.isOptimistic ? 'border-[#FF5722]/40 bg-[#FF5722]/5 animate-pulse' : 'border-[#27272A]/80 bg-[#1A1B22]/80'
+                  }`}>
+                    <p className={`text-sm leading-relaxed whitespace-pre-wrap ${
+                      msg.error ? 'text-red-400 font-medium' : msg.isOptimistic ? 'text-[#FF5722]/80' : 'text-[#ECECEF]'
+                    }`}>
+                      {msg.aura_response}
+                    </p>
+                    {msg.user_message && !msg.isOptimistic && !msg.error && (
                       <div className="mt-3 flex items-center gap-2">
                         <Badge variant="outline" size="sm">
                           {msg.persona_used}
@@ -93,7 +101,7 @@ export default function AuraChat() {
             ))
           )}
 
-          {isLoading && (
+          {isLoading && !messages.some(m => m.isOptimistic) && (
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}

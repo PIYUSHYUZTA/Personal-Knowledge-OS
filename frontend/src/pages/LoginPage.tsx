@@ -4,6 +4,7 @@ import { useAuth } from '@/context/AuthContext'
 import { motion, AnimatePresence } from 'framer-motion'
 import AuthBackground from '@/components/auth/AuthBackground'
 import { useSound } from '@/hooks/useSound'
+import { loginSchema } from '@/lib/validations'
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -14,6 +15,7 @@ export default function LoginPage() {
   const [accessKey, setAccessKey] = useState('')
   const [isBooting, setIsBooting] = useState(false)
   const [bootStage, setBootStage] = useState(-1)
+  const [fieldErrors, setFieldErrors] = useState<{ operatorId?: string; accessKey?: string }>({})
   
   // Biometric States
   const [bioState, setBioState] = useState<'idle' | 'scanning' | 'success' | 'failed'>('idle')
@@ -30,6 +32,19 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    const result = loginSchema.safeParse({ operatorId, accessKey })
+    if (!result.success) {
+      const fieldErrors: Record<string, string> = {}
+      for (const issue of result.error.issues) {
+        const field = issue.path[0] as string
+        if (!fieldErrors[field]) {
+          fieldErrors[field] = issue.message
+        }
+      }
+      setFieldErrors(fieldErrors)
+      return
+    }
+    setFieldErrors({})
     try {
       playClick()
       await login(operatorId, accessKey)
@@ -196,9 +211,12 @@ export default function LoginPage() {
                     placeholder="Enter Neural Designation" 
                     type="text"
                     value={operatorId}
-                    onChange={(e) => setOperatorId(e.target.value)}
+                    onChange={(e) => { setOperatorId(e.target.value); setFieldErrors(prev => ({ ...prev, operatorId: undefined })) }}
                     required
                   />
+                  {fieldErrors.operatorId && (
+                    <p className="text-error text-[9px] uppercase tracking-wider font-bold mt-1">{fieldErrors.operatorId}</p>
+                  )}
                 </div>
 
                 <div className="flex flex-col gap-2">
@@ -221,9 +239,12 @@ export default function LoginPage() {
                     placeholder="••••••••••••" 
                     type="password"
                     value={accessKey}
-                    onChange={(e) => setAccessKey(e.target.value)}
+                    onChange={(e) => { setAccessKey(e.target.value); setFieldErrors(prev => ({ ...prev, accessKey: undefined })) }}
                     required
                   />
+                  {fieldErrors.accessKey && (
+                    <p className="text-error text-[9px] uppercase tracking-wider font-bold mt-1">{fieldErrors.accessKey}</p>
+                  )}
                 </div>
 
                 {/* Secondary Action */}

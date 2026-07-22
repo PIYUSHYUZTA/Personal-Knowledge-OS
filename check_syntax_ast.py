@@ -27,7 +27,7 @@ def check_python_syntax(filepath):
 
 def main():
     """Main function to check all Python files."""
-    backend_path = Path(r'e:\Personal Knowledge Os\backend')
+    backend_path = Path(r'd:\Personal Knowledge OS\backend')
     
     # Directories to skip
     skip_dirs = {'__pycache__', 'venv', '.venv', '.pytest_cache', '.git', 'node_modules'}

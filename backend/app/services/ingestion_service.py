@@ -169,8 +169,12 @@ class IngestionService:
                         "chunk_position": idx
                     }
                 )
-                db.add(chunk)
                 chunks.append(chunk)
+
+            # Bulk save chunks in batches
+            batch_size = 500
+            for i in range(0, len(chunks), batch_size):
+                db.bulk_save_objects(chunks[i:i + batch_size], return_defaults=True)
 
             db.flush()  # Get chunk.ids
 
@@ -192,8 +196,11 @@ class IngestionService:
                         embedding_vector=embedding_bytes,
                         model_version=settings.EMBEDDING_MODEL
                     )
-                    db.add(embedding)
                     embeddings.append(embedding)
+
+                # Bulk save embeddings in batches
+                for i in range(0, len(embeddings), batch_size):
+                    db.bulk_save_objects(embeddings[i:i + batch_size])
 
                 logger.info(f"Generated {len(embeddings)} embeddings")
 
@@ -249,8 +256,12 @@ class IngestionService:
                 chunk_text=chunk_text,
                 chunk_index=idx
             )
-            db.add(chunk)
             chunks.append(chunk)
+
+        # Bulk save chunks in batches
+        batch_size = 500
+        for i in range(0, len(chunks), batch_size):
+            db.bulk_save_objects(chunks[i:i + batch_size], return_defaults=True)
 
         db.flush()
 
@@ -269,8 +280,11 @@ class IngestionService:
                     embedding_vector=embedding_bytes,
                     model_version=settings.EMBEDDING_MODEL
                 )
-                db.add(embedding)
                 embeddings.append(embedding)
+
+            # Bulk save embeddings in batches
+            for i in range(0, len(embeddings), batch_size):
+                db.bulk_save_objects(embeddings[i:i + batch_size])
         except Exception as e:
             logger.error(f"Embedding generation failed: {e}")
 

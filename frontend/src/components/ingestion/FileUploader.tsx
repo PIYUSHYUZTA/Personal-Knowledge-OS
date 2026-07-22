@@ -1,18 +1,25 @@
-import React, { useRef, useState } from 'react'
-import { UploadCloud, File, X, CheckCircle2, Loader2 } from 'lucide-react'
+import React, { useRef, useState, useEffect } from 'react'
+import { UploadCloud, File as FileIcon, X, CheckCircle2, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useDesktopStore } from '@/store/useDesktopStore'
 import { useAura } from '@/context/AuraContext'
+import { useKnowledge } from '@/context/KnowledgeContext'
+import { KnowledgeSource } from '@/types'
 
 export default function FileUploader() {
   const [isDragging, setIsDragging] = useState(false)
-  const [uploadedFiles, setUploadedFiles] = useState<{name: string, size: string, status: 'uploading'|'success'}[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // ── Bridge to Zustand + AuraContext ─────────────────────────
+  // ── Bridge to Zustand + AuraContext + KnowledgeContext ──────
   const { addUploadedFile, openWindow } = useDesktopStore()
   const { addSystemMessage } = useAura()
+  const { sources, uploadFile, deleteSource, getSources } = useKnowledge()
+
+  // Fetch actual document sources from server on mount
+  useEffect(() => {
+    getSources()
+  }, [])
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault()
@@ -38,41 +45,29 @@ export default function FileUploader() {
   }
 
   const handleFiles = (files: FileList) => {
-    // ── Step 1: Add files to local state with 'uploading' status ──
-    const newFiles = Array.from(files).map(f => ({
-      name: f.name,
-      size: (f.size / 1024).toFixed(1) + ' KB',
-      status: 'uploading' as const
-    }))
-    setUploadedFiles(prev => [...prev, ...newFiles])
+    Array.from(files).forEach(async (file) => {
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'pdf'
+      try {
+        // Triggers optimistic upload: UI shows file instantly, server call happens in background.
+        // uploadFile now waits for server confirmation and throws on failure.
+        await uploadFile(file, ext)
 
-    // ── Step 2: Simulate upload delay (1.5s), then mark success ──
-    setTimeout(() => {
-      setUploadedFiles(prev =>
-        prev.map(f =>
-          f.status === 'uploading' ? { ...f, status: 'success' as const } : f
-        )
-      )
-
-      // ── Step 3: Register each file in Zustand for cross-component access ──
-      Array.from(files).forEach(file => {
+        // Only after server confirms success:
         addUploadedFile({ name: file.name, size: file.size })
-
-        // ── Step 4: Inject system message into AURA chat ──
         addSystemMessage(
           `📄 **File received: ${file.name}** (${(file.size / 1024).toFixed(1)} KB)\n\n` +
-          `Indexing content into knowledge graph... Processing complete.\n` +
+          `Upload complete. Content is being indexed into the knowledge graph.\n` +
           `You can now ask me questions about this document.`
         )
-      })
+      } catch (err) {
+        console.error("Ingestion failed in file drop:", err)
+        // Rollback is handled by React Query's onError in useUploadMutation.
+        // The optimistic source is marked as "failed" with a visible ✗ in the UI.
+      }
+    })
 
-      // ── Step 5: Auto-open the AURA chat window ──
-      openWindow('aura', 'AURA Intelligence', 'aura')
-    }, 1500)
-  }
-
-  const removeFile = (index: number) => {
-    setUploadedFiles(prev => prev.filter((_, i) => i !== index))
+    // Open the AURA chat window to view sync results
+    openWindow('aura', 'AURA Intelligence', 'aura')
   }
 
   return (
@@ -112,7 +107,7 @@ export default function FileUploader() {
 
       {/* Uploaded Files List */}
       <AnimatePresence>
-        {uploadedFiles.length > 0 && (
+        {sources.length > 0 && (
           <motion.div 
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
@@ -121,50 +116,80 @@ export default function FileUploader() {
           >
             <h4 className="text-[11px] font-semibold text-[#71717A] uppercase tracking-wider">Uploaded Documents</h4>
             <div className="max-h-48 overflow-y-auto space-y-2 pr-2">
-              <AnimatePresence>
-                {uploadedFiles.map((f, i) => (
-                  <motion.div 
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: i * 0.1 }}
-                    key={`${f.name}-${i}`}
-                    className="flex items-center justify-between p-3 rounded-lg border border-[#27272A]/60 bg-[#1A1B22]/60 backdrop-blur-sm hover:border-[#27272A] transition-colors group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={cn(
-                        "w-8 h-8 rounded-md flex items-center justify-center",
-                        f.status === 'uploading' ? "bg-[#FF5722]/10 text-[#FF5722]" : "bg-emerald-500/10 text-emerald-400"
-                      )}>
-                        {f.status === 'uploading' ? (
-                          <Loader2 size={16} className="animate-spin" />
-                        ) : (
-                          <File size={16} />
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-[#ECECEF] line-clamp-1">{f.name}</p>
-                        <p className="text-[11px] text-[#71717A]">
-                          {f.size} — {f.status === 'uploading' ? (
-                            <span className="text-[#FF5722]">Uploading...</span>
-                          ) : (
-                            <span className="text-emerald-400">Indexed ✓</span>
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {f.status === 'success' && (
-                        <CheckCircle2 size={16} className="text-emerald-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+              <AnimatePresence mode="popLayout">
+                {sources.map((s: KnowledgeSource, i: number) => {
+                  const isUploading = s.status === 'uploading'
+                  const isFailed = s.status === 'failed'
+                  const displaySize = s.file_size ? (s.file_size / 1024).toFixed(1) + ' KB' : '0.0 KB'
+                  
+                  return (
+                    <motion.div 
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: 10 }}
+                      transition={{ delay: i * 0.05 }}
+                      key={s.id}
+                      className={cn(
+                        "flex items-center justify-between p-3 rounded-lg border bg-[#1A1B22]/60 backdrop-blur-sm transition-all duration-300 group",
+                        isFailed 
+                          ? "border-red-500/40 bg-red-500/5" 
+                          : isUploading 
+                            ? "border-[#FF5722]/40 bg-[#FF5722]/5 animate-pulse" 
+                            : "border-[#27272A]/60 hover:border-[#27272A]"
                       )}
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); removeFile(i) }}
-                        className="p-1.5 rounded-md text-[#71717A] hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  </motion.div>
-                ))}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className={cn(
+                          "w-8 h-8 rounded-md flex items-center justify-center",
+                          isFailed 
+                            ? "bg-red-500/10 text-red-400"
+                            : isUploading 
+                              ? "bg-[#FF5722]/10 text-[#FF5722]" 
+                              : "bg-emerald-500/10 text-emerald-400"
+                        )}>
+                          {isUploading ? (
+                            <Loader2 size={16} className="animate-spin" />
+                          ) : (
+                            <FileIcon size={16} />
+                          )}
+                        </div>
+                        <div>
+                          <p className={cn(
+                            "text-sm font-medium line-clamp-1",
+                            isFailed ? "text-red-400" : "text-[#ECECEF]"
+                          )}>{s.file_name}</p>
+                          <p className="text-[11px] text-[#71717A]">
+                            {displaySize} — {isUploading ? (
+                              <span className="text-[#FF5722] font-mono">Uploading...</span>
+                            ) : isFailed ? (
+                              <span className="text-red-400 font-mono">Failed ❌</span>
+                            ) : (
+                              <span className="text-emerald-400">Indexed ✓</span>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {!isUploading && !isFailed && (
+                          <CheckCircle2 size={16} className="text-emerald-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                        )}
+                        <button 
+                          onClick={(e) => { 
+                            e.stopPropagation(); 
+                            if (!isUploading) deleteSource(s.id) 
+                          }}
+                          disabled={isUploading}
+                          className={cn(
+                            "p-1.5 rounded-md text-[#71717A] hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer",
+                            isUploading && "opacity-30 cursor-not-allowed"
+                          )}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    </motion.div>
+                  )
+                })}
               </AnimatePresence>
             </div>
           </motion.div>

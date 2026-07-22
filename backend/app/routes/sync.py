@@ -5,9 +5,11 @@ Multi-instance synchronization without central cloud.
 Home server ↔ Mobile bidirectional sync.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status, Body
+from datetime import datetime
+from typing import List, Dict, Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, status, Body, Query
 from sqlalchemy.orm import Session
-from typing import List, Dict, Any
 
 from app.database.connection import get_db
 from app.core.security import verify_token, extract_user_id_from_token
@@ -50,7 +52,7 @@ async def receive_sync_deltas(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         sync_manager = FederatedSyncManager(user_id, db_session, instance_id="home-server")
@@ -68,7 +70,7 @@ async def receive_sync_deltas(
 
         # Apply deltas
         import asyncio
-        asyncio.run(sync_manager._apply_deltas(delta_objects))
+        await sync_manager._apply_deltas(delta_objects)
 
         return {
             "status": "success",
@@ -88,7 +90,7 @@ async def receive_sync_deltas(
 @router.get("/deltas-since")
 async def get_deltas_since(
     token: str,
-    timestamp: str,  # ISO format: "2026-03-12T14:30:00"
+    timestamp: datetime,
     db_session: Session = Depends(get_db),
 ):
     """
@@ -119,13 +121,11 @@ async def get_deltas_since(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
-        from datetime import datetime
-
         sync_manager = FederatedSyncManager(user_id, db_session)
-        target_timestamp = datetime.fromisoformat(timestamp)
+        target_timestamp = timestamp
 
         # Get deltas since timestamp
         deltas = sync_manager.sync_log.get_deltas_since(target_timestamp)
@@ -134,7 +134,7 @@ async def get_deltas_since(
             "status": "success",
             "deltas": [d.to_dict() for d in deltas],
             "total_deltas": len(deltas),
-            "queried_timestamp": timestamp,
+            "queried_timestamp": timestamp.isoformat(),
         }
 
     except Exception as e:
@@ -147,7 +147,7 @@ async def get_deltas_since(
 @router.post("/sync-now")
 async def trigger_manual_sync(
     token: str,
-    peer_endpoint: str = None,  # "http://home-server:8000" for mobile
+    peer_endpoint: str = Query(None, min_length=1, max_length=2000),  # "http://home-server:8000" for mobile
     db_session: Session = Depends(get_db),
 ):
     """
@@ -177,21 +177,17 @@ async def trigger_manual_sync(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
-        import asyncio
-
         sync_manager = FederatedSyncManager(user_id, db_session)
 
         # Determine instance ID
         instance_id = "mobile" if peer_endpoint else "home-server"
 
-        result = asyncio.run(
-            sync_manager.sync_to_peer(
-                peer_instance_id="home-server" if instance_id == "mobile" else "mobile",
-                peer_endpoint=peer_endpoint,
-            )
+        result = await sync_manager.sync_to_peer(
+            peer_instance_id="home-server" if instance_id == "mobile" else "mobile",
+            peer_endpoint=peer_endpoint,
         )
 
         return {
@@ -252,8 +248,8 @@ async def get_sync_status(
 @router.post("/resolve-conflict")
 async def resolve_conflict(
     token: str,
-    chunk_id: str,
-    preferred_version: str = "local",  # or "remote"
+    chunk_id: str = Query(..., min_length=1, max_length=255),
+    preferred_version: Literal["local", "remote"] = Query("local"),
     db_session: Session = Depends(get_db),
 ):
     """

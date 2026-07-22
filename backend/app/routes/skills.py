@@ -4,7 +4,7 @@ Skill Tracker API Endpoints.
 BCA curriculum-aware expertise assessment and study recommendations.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
@@ -53,7 +53,7 @@ async def get_skill_assessment(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         tracker = SkillTracker(user_id, db_session)
@@ -93,7 +93,7 @@ async def get_skill_gaps(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         tracker = SkillTracker(user_id, db_session)
@@ -157,7 +157,7 @@ async def get_personalized_study_plan(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         tracker = SkillTracker(user_id, db_session)
@@ -180,7 +180,7 @@ async def get_personalized_study_plan(
 @router.get("/trajectory")
 async def get_skill_trajectory(
     token: str,
-    days: int = 90,
+    days: int = Query(90, ge=1, le=3650),
     db_session: Session = Depends(get_db),
 ):
     """
@@ -226,7 +226,7 @@ async def get_skill_summary(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         tracker = SkillTracker(user_id, db_session)

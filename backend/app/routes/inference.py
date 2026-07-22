@@ -4,7 +4,7 @@ Local Inference Gateway API Endpoints.
 Exposes hybrid inference with cost tracking and routing insights.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
@@ -24,8 +24,14 @@ def get_gateway() -> HybridInferenceGateway:
     global _gateway
     if _gateway is None:
         from app.services.local_inference import LocalInferenceEngine
+        import logging
+        logger = logging.getLogger(__name__)
         local_engine = LocalInferenceEngine()
-        cloud_provider = LLMFactory.get_provider()
+        try:
+            cloud_provider = LLMFactory.get_provider()
+        except Exception as e:
+            logger.warning(f"Could not initialize cloud provider: {e}. Running in local-only gateway mode.")
+            cloud_provider = None
         _gateway = HybridInferenceGateway(local_engine, cloud_provider)
     return _gateway
 
@@ -33,8 +39,8 @@ def get_gateway() -> HybridInferenceGateway:
 @router.post("/query")
 async def hybrid_inference(
     token: str,
-    query: str,
-    system_prompt: str = None,
+    query: str = Query(..., min_length=1, max_length=20000),
+    system_prompt: str = Query(None, min_length=0, max_length=20000),
     force_local: bool = False,
     force_cloud: bool = False,
     db_session: Session = Depends(get_db),
@@ -68,7 +74,7 @@ async def hybrid_inference(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         gateway = get_gateway()

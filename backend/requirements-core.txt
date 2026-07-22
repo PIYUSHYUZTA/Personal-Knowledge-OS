@@ -14,8 +14,7 @@ alembic
 
 # Security & Authentication
 python-jose[cryptography]
-passlib[bcrypt]
-bcrypt
+argon2-cffi
 cryptography
 
 # Task Scheduling
@@ -23,6 +22,7 @@ APScheduler
 
 # HTTP Client
 httpx
+brotli
 
 # Process monitoring
 psutil

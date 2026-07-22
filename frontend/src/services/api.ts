@@ -184,6 +184,11 @@ export const knowledgeAPI = {
     const response = await api.get('/knowledge/graph')
     return response.data
   },
+
+  deleteSource: async (sourceId: string) => {
+    const response = await api.delete(`/knowledge/sources/${sourceId}`)
+    return response.data
+  },
 }
 
 /**

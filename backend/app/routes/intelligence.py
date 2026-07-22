@@ -48,7 +48,7 @@ async def get_weekly_report(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     # Try to get cached report
     cache = get_intelligence_cache()
@@ -103,7 +103,7 @@ async def regenerate_weekly_report(
         raise HTTPException(status_code=401, detail=str(e))
 
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     try:
         report_gen = WeeklyIntelligenceReport(str(user_id), db_session)
@@ -154,7 +154,7 @@ async def get_connection_map(
         try:
             user = db_session.query(User).filter(User.id == user_id).first()
             if not user:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
             report_gen = WeeklyIntelligenceReport(str(user_id), db_session)
             report = report_gen.generate_weekly_report()

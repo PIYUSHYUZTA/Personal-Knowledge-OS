@@ -4,7 +4,7 @@ import os
 import py_compile
 import sys
 
-backend_path = r'e:\Personal Knowledge Os\backend'
+backend_path = r'd:\Personal Knowledge OS\backend'
 files_to_check = []
 errors_found = []
 

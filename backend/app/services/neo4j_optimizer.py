@@ -60,16 +60,19 @@ class Neo4jIndexManager:
 
         results = []
 
-        for index_def in Neo4jIndexManager.INDEXES:
-            try:
-                with graph_service.driver.session() as session:
-                    session.run(index_def["cypher"])
-                    logger.info(f"Created index: {index_def['name']}")
-                    results.append(True)
-
-            except Exception as e:
-                logger.error(f"Failed to create index {index_def['name']}: {e}")
-                results.append(False)
+        # Run all index creation in a single session to reduce round-trips.
+        try:
+            with graph_service.driver.session() as session:
+                for index_def in Neo4jIndexManager.INDEXES:
+                    try:
+                        session.run(index_def["cypher"])
+                        logger.info(f"Created index: {index_def['name']}")
+                        results.append(True)
+                    except Exception as e:
+                        logger.error(f"Failed to create index {index_def['name']}: {e}")
+                        results.append(False)
+        except Exception as e:
+            logger.error(f"Neo4j session failed during index creation: {e}")
 
         return results
 

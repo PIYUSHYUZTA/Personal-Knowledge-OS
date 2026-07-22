@@ -11,7 +11,7 @@ Connects web research results to the knowledge base:
 """
 
 import logging
-from datetime import datetime, timezone
+import asyncio
 from typing import List, Tuple, Optional, Dict, Any
 from uuid import UUID
 from urllib.parse import urlparse
@@ -24,7 +24,8 @@ from app.models import (
 )
 from app.services.rag_ingestion import RecursiveCharacterSplitter, ChunkingConfig
 from app.services.embedding_service import EmbeddingService
-from app.services.entity_extraction import EntityExtractor, RelationshipExtractor, ChunkEntityProcessor
+from app.services.entity_extraction import ChunkEntityProcessor
+from app.services.graph_events_broker import GraphEventBroker
 
 logger = logging.getLogger(__name__)
 
@@ -168,8 +169,12 @@ class WebIngestionBridge:
                     chunk_index=idx,
                     metadata_=chunk_metadata,
                 )
-                db.add(chunk)
                 chunks.append(chunk)
+
+            # Bulk save chunks in batches
+            batch_size = 500
+            for i in range(0, len(chunks), batch_size):
+                db.bulk_save_objects(chunks[i:i + batch_size], return_defaults=True)
 
             db.flush()  # Get chunk.ids
             logger.info(f"Created {len(chunks)} chunk records with attribution")
@@ -202,8 +207,11 @@ class WebIngestionBridge:
                     embedding_vector=embedding_bytes,
                     model_version=settings.EMBEDDING_MODEL,
                 )
-                db.add(embedding)
                 embeddings.append(embedding)
+
+            # Bulk save embeddings in batches
+            for i in range(0, len(embeddings), batch_size):
+                db.bulk_save_objects(embeddings[i:i + batch_size])
 
             logger.info(f"Generated {len(embeddings)} embeddings")
 
@@ -278,8 +286,12 @@ class WebIngestionBridge:
                     chunk_index=idx,
                     metadata_=chunk_metadata,
                 )
-                db.add(chunk)
                 code_chunks.append(chunk)
+
+            # Bulk save code chunks in batches
+            batch_size = 500
+            for i in range(0, len(code_chunks), batch_size):
+                db.bulk_save_objects(code_chunks[i:i + batch_size], return_defaults=True)
 
             db.flush()
             logger.info(f"Created {len(code_chunks)} code block chunks")
@@ -308,8 +320,10 @@ class WebIngestionBridge:
             logger.warning("Neo4j not available, skipping entity extraction")
             return
 
-        total_entities = 0
-        total_relationships = 0
+        # Collect all entities and relationships from all chunks first,
+        # then batch-create in a single Cypher query per type.
+        all_entities = []
+        all_relationships = []
 
         for chunk in chunks:
             result = ChunkEntityProcessor.process_chunk(
@@ -317,38 +331,55 @@ class WebIngestionBridge:
                 chunk_id=str(chunk.id),
             )
 
-            # Create entity nodes in Neo4j
             for entity_name, entity_type in result.get("entities", []):
-                success = graph_service.create_entity(
-                    name=entity_name,
-                    entity_type=entity_type,
-                    description=None,
-                    metadata_={
+                all_entities.append({
+                    "name": entity_name,
+                    "entity_type": entity_type,
+                    "description": None,
+                    "metadata": {
                         "source_chunk_id": str(chunk.id),
                         "source_type": "WEB",
                     },
-                )
-                if success:
-                    total_entities += 1
+                })
 
-            # Create relationships
             for source_name, target_name, rel_type, confidence in result.get("relationships", []):
-                success = graph_service.create_relationship(
-                    source_name=source_name,
-                    target_name=target_name,
-                    relationship_type=rel_type,
-                    weight=confidence,
-                    metadata_={
+                all_relationships.append({
+                    "source_name": source_name,
+                    "target_name": target_name,
+                    "relationship_type": rel_type,
+                    "weight": confidence,
+                    "metadata": {
                         "source_chunk_id": str(chunk.id),
                         "extraction_confidence": confidence,
                     },
+                })
+
+        # Batch-create entities (single Cypher query, not N round-trips)
+        entity_count = graph_service.batch_create_entities(all_entities) if all_entities else 0
+        # Batch-create relationships (single Cypher query)
+        rel_count = graph_service.batch_create_relationships(all_relationships) if all_relationships else 0
+
+        # Emit individual events for real-time updates (non-blocking)
+        for ent in all_entities:
+            try:
+                asyncio.get_event_loop().create_task(
+                    GraphEventBroker.emit_entity_added(
+                        user_id=user_id,
+                        entity_id=ent["name"],
+                        entity_name=ent["name"],
+                        entity_type=ent["entity_type"],
+                        properties=ent.get("metadata", {}),
+                        source="web_ingestion_bridge",
+                    )
                 )
-                if success:
-                    total_relationships += 1
+            except RuntimeError:
+                logger.debug("No event loop for graph event emission")
+                break  # No point trying again for same loop
 
         logger.info(
-            f"Entity extraction complete: {total_entities} entities, "
-            f"{total_relationships} relationships from {len(chunks)} chunks"
+            f"Entity extraction complete: {entity_count} entities, "
+            f"{rel_count} relationships from {len(chunks)} chunks "
+            f"(batched from {len(all_entities) + len(all_relationships)} individual calls)"
         )
 
     @staticmethod

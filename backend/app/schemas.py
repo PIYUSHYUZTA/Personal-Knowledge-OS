@@ -3,10 +3,12 @@ Pydantic schemas for API request/response validation.
 Separates data validation from business logic.
 """
 
-from pydantic import BaseModel, EmailStr, Field, validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 from uuid import UUID
+import html
+import re
 
 # ============================================================================
 # AUTH SCHEMAS
@@ -14,15 +16,131 @@ from uuid import UUID
 
 class UserCreate(BaseModel):
     """Request to create a new user account."""
-    email: EmailStr
-    username: str = Field(..., min_length=3, max_length=150)
-    password: str = Field(..., min_length=8)
-    full_name: Optional[str] = None
+    email: EmailStr = Field(..., max_length=255)
+    username: Optional[str] = Field(None, min_length=3, max_length=150)
+    password: str = Field(..., min_length=8, max_length=128)
+    name: Optional[str] = Field(None, max_length=150)
+    full_name: Optional[str] = Field(None, max_length=150)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_format(cls, v: str) -> str:
+        email_val = str(v).strip().lower()
+        if len(email_val) > 255:
+            raise ValueError("Email must be at most 255 characters")
+        if "<" in email_val or ">" in email_val or "script" in email_val:
+            raise ValueError("Invalid input")
+        return email_val
+
+    @field_validator("username")
+    @classmethod
+    def validate_username_format(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        v = v.strip()
+        if not (3 <= len(v) <= 150):
+            raise ValueError("Username must be between 3 and 150 characters")
+        if not re.match(r"^[a-zA-Z0-9_.-]+$", v):
+            raise ValueError("Username contains invalid characters")
+        return v
+
+    @field_validator("name", "full_name")
+    @classmethod
+    def validate_free_text_field(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return v
+        if len(v) > 150:
+            raise ValueError("Value must be at most 150 characters")
+        
+        # Check and strip script/HTML tags
+        stripped = re.sub(r'<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>', '', v, flags=re.IGNORECASE)
+        stripped = re.sub(r'<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>', '', stripped, flags=re.IGNORECASE)
+        stripped = re.sub(r'<[^>]+>', '', stripped)
+        
+        if stripped != v:
+            raise ValueError("Malformed input: HTML or script tags are not allowed")
+        return stripped
+
+    @model_validator(mode="after")
+    def normalize_name_fields(self):
+        if self.full_name is None and self.name is not None:
+            self.full_name = self.name
+        return self
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        v = v.strip()
+        if not (8 <= len(v) <= 128):
+            raise ValueError("Password must be between 8 and 128 characters")
+        has_letter = re.search(r"[A-Za-z]", v) is not None
+        has_number = re.search(r"\d", v) is not None
+        if not (has_letter and has_number):
+            raise ValueError("Password must contain at least one letter and one number")
+        return v
+
+    class Config:
+        extra = "forbid"
 
 class UserLogin(BaseModel):
     """Request to login."""
-    email: EmailStr
-    password: str
+    email: EmailStr = Field(..., max_length=255)
+    password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def validate_login_email(cls, v: str) -> str:
+        email_val = str(v).strip().lower()
+        if len(email_val) > 255:
+            raise ValueError("Email must be at most 255 characters")
+        if "<" in email_val or ">" in email_val or "script" in email_val:
+            raise ValueError("Invalid input")
+        return email_val
+
+    @field_validator("password")
+    @classmethod
+    def validate_login_password(cls, v: str) -> str:
+        val = v.strip()
+        if not (8 <= len(val) <= 128):
+            raise ValueError("Password must be between 8 and 128 characters")
+        return val
+
+    class Config:
+        extra = "forbid"
+
+class ForgotPasswordRequest(BaseModel):
+    """Request body for forgot password."""
+    email: EmailStr = Field(..., max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def validate_forgot_email(cls, v: str) -> str:
+        email_val = str(v).strip().lower()
+        if len(email_val) > 255:
+            raise ValueError("Email must be at most 255 characters")
+        if "<" in email_val or ">" in email_val or "script" in email_val:
+            raise ValueError("Invalid input")
+        return email_val
+
+    class Config:
+        extra = "forbid"
+
+class RefreshTokenRequest(BaseModel):
+    """Request body for token refresh."""
+    refreshToken: str = Field(..., min_length=10, max_length=2048)
+
+    class Config:
+        extra = "forbid"
+
+class LogoutRequest(BaseModel):
+    """Request body for logout."""
+    refreshToken: Optional[str] = Field(None, max_length=2048)
+
+    class Config:
+        extra = "forbid"
 
 class UserResponse(BaseModel):
     """User data returned in responses."""
@@ -330,4 +448,3 @@ class CodeSnippetResponse(BaseModel):
     valid: bool
     index: int
     error: Optional[str] = None
-

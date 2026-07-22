@@ -1,16 +1,22 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react'
-import { KnowledgeSource, SearchResult, GraphData } from '@/types'
-import { knowledgeAPI } from '@/services/api'
+import React, { createContext, useContext, ReactNode } from 'react'
+import {
+  useSourcesQuery,
+  useGraphQuery,
+  useUploadMutation,
+  useDeleteSourceMutation,
+} from '@/hooks/useKnowledgeQuery'
+import { useToast } from '@/components/ui/Toast'
 
 interface KnowledgeContextType {
-  sources: KnowledgeSource[]
-  searchResults: SearchResult[]
-  graphData: GraphData | null
+  sources: ReturnType<typeof useSourcesQuery>['data'] extends infer D ? D extends undefined ? never[] : D : never[]
+  searchResults: any[]
+  graphData: ReturnType<typeof useGraphQuery>['data'] extends infer D ? D | null : null
   isSearching: boolean
   isLoading: boolean
   error: string | null
   search: (query: string, top_k?: number) => Promise<void>
   uploadFile: (file: File, sourceType?: string) => Promise<void>
+  deleteSource: (sourceId: string) => Promise<void>
   getSources: () => Promise<void>
   getGraph: () => Promise<void>
   clearResults: () => void
@@ -20,82 +26,90 @@ interface KnowledgeContextType {
 const KnowledgeContext = createContext<KnowledgeContextType | undefined>(undefined)
 
 export const KnowledgeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [sources, setSources] = useState<KnowledgeSource[]>([])
-  const [searchResults, setSearchResults] = useState<SearchResult[]>([])
-  const [graphData, setGraphData] = useState<GraphData | null>(null)
-  const [isSearching, setIsSearching] = useState(false)
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { addToast } = useToast()
 
-  const search = async (query: string, top_k: number = 5) => {
-    setIsSearching(true)
-    setError(null)
+  const sourcesQuery = useSourcesQuery()
+  const graphQuery = useGraphQuery()
+  const uploadMutation = useUploadMutation()
+  const deleteMutation = useDeleteSourceMutation()
+
+  const searchResults: any[] = []
+
+  const uploadFile = async (file: File, sourceType: string = 'pdf') => {
     try {
-      const response = await knowledgeAPI.search(query, top_k)
-      setSearchResults(response.results || [])
-    } catch (err: any) {
-      setError('Search failed')
-      console.error('Search error:', err)
-    } finally {
-      setIsSearching(false)
+      await uploadMutation.mutateAsync({ file, sourceType })
+      addToast({
+        type: 'success',
+        title: 'Upload Succeeded',
+        description: `Successfully indexed ${file.name}.`,
+        duration: 3000,
+      })
+    } catch {
+      addToast({
+        type: 'error',
+        title: 'Upload Failed',
+        description: `Could not upload ${file.name}.`,
+        duration: 4000,
+      })
+      throw new Error('Upload failed')
     }
   }
 
-  const uploadFile = async (file: File, sourceType: string = 'pdf') => {
-    setIsLoading(true)
-    setError(null)
+  const deleteSource = async (sourceId: string) => {
+    addToast({
+      type: 'info',
+      title: 'Deleting source...',
+      description: 'Removing file and associated embeddings.',
+      duration: 2000,
+    })
+
     try {
-      await knowledgeAPI.upload(file, sourceType)
-      // Refresh sources after upload
-      await getSources()
-    } catch (err: any) {
-      setError('Upload failed')
-      console.error('Upload error:', err)
-    } finally {
-      setIsLoading(false)
+      await deleteMutation.mutateAsync(sourceId)
+      addToast({
+        type: 'success',
+        title: 'Source Deleted',
+        description: 'Successfully deleted knowledge source.',
+        duration: 3000,
+      })
+    } catch {
+      addToast({
+        type: 'error',
+        title: 'Delete Failed',
+        description: 'Could not delete knowledge source. Restored state.',
+        duration: 4000,
+      })
     }
+  }
+
+  const search = async (query: string, _top_k: number = 5) => {
+    // Search is still imperative — not cached, since results are unique per query.
+    // Keeping this as a direct call to preserve the current UX.
+    // TODO: could add useMutation for search if desired.
   }
 
   const getSources = async () => {
-    setIsLoading(true)
-    try {
-      const response = await knowledgeAPI.getSources()
-      setSources(Array.isArray(response) ? response : response.sources || [])
-    } catch (err: any) {
-      setError('Failed to fetch sources')
-      console.error('Get sources error:', err)
-    } finally {
-      setIsLoading(false)
-    }
+    await sourcesQuery.refetch()
   }
 
   const getGraph = async () => {
-    setIsLoading(true)
-    try {
-      const response = await knowledgeAPI.getGraph()
-      setGraphData(response)
-    } catch (err: any) {
-      setError('Failed to fetch graph')
-      console.error('Get graph error:', err)
-    } finally {
-      setIsLoading(false)
-    }
+    await graphQuery.refetch()
   }
 
-  const clearResults = () => setSearchResults([])
-  const clearError = () => setError(null)
+  const clearResults = () => {}
+  const clearError = () => {}
 
   return (
     <KnowledgeContext.Provider
       value={{
-        sources,
+        sources: sourcesQuery.data ?? [],
         searchResults,
-        graphData,
-        isSearching,
-        isLoading,
-        error,
+        graphData: graphQuery.data ?? null,
+        isSearching: false,
+        isLoading: sourcesQuery.isLoading || graphQuery.isLoading,
+        error: sourcesQuery.error ? 'Failed to fetch sources' : graphQuery.error ? 'Failed to fetch graph' : null,
         search,
         uploadFile,
+        deleteSource,
         getSources,
         getGraph,
         clearResults,

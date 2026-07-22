@@ -19,10 +19,17 @@ class RedisCache:
     """Redis caching layer for PKOS."""
 
     _client: Optional[redis.Redis] = None
+    _failed_once: bool = False
 
     @classmethod
     def get_client(cls) -> Optional[redis.Redis]:
         """Get or create Redis client."""
+        if not getattr(settings, "REDIS_ENABLED", False):
+            return None
+
+        if cls._failed_once:
+            return None
+
         if cls._client is None:
             try:
                 cls._client = redis.Redis(
@@ -40,6 +47,7 @@ class RedisCache:
             except Exception as e:
                 logger.warning(f"Redis connection failed: {e}")
                 cls._client = None
+                cls._failed_once = True
 
         return cls._client
 

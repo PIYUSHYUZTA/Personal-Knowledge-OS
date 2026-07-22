@@ -59,7 +59,7 @@ async def execute_code(
     
     user = db_session.query(User).filter(User.id == user_id_str).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
 
     try:
         executor = SandboxExecutor(db_session)

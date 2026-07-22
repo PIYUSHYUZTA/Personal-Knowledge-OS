@@ -6,7 +6,7 @@ Phase 7a: Attribution display and citation generation.
 from typing import List, Optional, Dict, Any
 from uuid import UUID
 from datetime import datetime, timezone
-from sqlalchemy import func
+from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 import math
 import numpy as np
@@ -17,6 +17,14 @@ from app.schemas import SearchResult
 from app.services.embedding_service import EmbeddingService
 
 logger = logging.getLogger(__name__)
+
+# Max number of ids included in a single set-based UPDATE/DELETE IN(...) clause.
+# Bounded to avoid oversized statements / long locks; large sets are chunked.
+_BULK_ID_CHUNK = 5000
+
+# Row count per bulk_update_mappings() call. Each call is one UPDATE statement,
+# so this bounds statement size without changing the round-trip reduction.
+_BULK_UPDATE_CHUNK = 500
 
 
 class CitationFormatter:
@@ -202,21 +210,36 @@ class KnowledgeService:
             if not query_terms:
                 return
             matching = (
-                db.query(GraphEntityORM)
+                db.query(GraphEntityORM.id)
                 .filter(
                     GraphEntityORM.user_id == user_id,
                     func.lower(GraphEntityORM.entity_name).in_(query_terms),
                 )
                 .all()
             )
+            matching_ids = [row.id for row in matching]
             now = datetime.now(timezone.utc)
-            for entity in matching:
-                entity.weight = (entity.weight or 0.0) + 1.0
-                entity.last_accessed_at = now
-            if matching:
+            if matching_ids:
+                # Single set-based UPDATE: weight = COALESCE(weight, 0) + 1.0.
+                # Previously this looped every matched entity and issued one UPDATE
+                # per row (N round trips on every semantic search). Chunked at 5000
+                # ids per statement to keep the IN-list bounded for large matches.
+                bumped = 0
+                for i in range(0, len(matching_ids), _BULK_ID_CHUNK):
+                    batch = matching_ids[i : i + _BULK_ID_CHUNK]
+                    stmt = (
+                        update(GraphEntityORM)
+                        .where(GraphEntityORM.id.in_(batch))
+                        .values(
+                            weight=func.coalesce(GraphEntityORM.weight, 0.0) + 1.0,
+                            last_accessed_at=now,
+                        )
+                    )
+                    result = db.execute(stmt)
+                    bumped += result.rowcount or 0
                 db.commit()
                 logger.debug(
-                    f"Auto-bumped {len(matching)} entity weights for query '{query[:40]}'"
+                    f"Auto-bumped {bumped} entity weights for query '{query[:40]}'"
                 )
         except Exception as bump_err:
             logger.warning(f"Failed to auto-bump entity weights: {bump_err}")
@@ -297,13 +320,28 @@ class KnowledgeService:
                 )
                 .all()
             )
-            updated = 0
+            if not entities:
+                return 0
+
+            # Compute decayed weights in a single Python pass, then issue batched
+            # bulk UPDATEs (500 rows each) instead of one UPDATE per entity.
+            # The previous loop mutated each ORM object and relied on the flush
+            # at commit to emit N individual UPDATE statements (N round trips).
+            half_life_safe = max(half_life_days, 0.01)
+            mappings = []
             for entity in entities:
                 ref_date = entity.last_accessed_at or entity.created_at
                 days_elapsed = (now - ref_date).total_seconds() / 86400.0
-                decay_factor = math.pow(2, -days_elapsed / max(half_life_days, 0.01))
-                entity.weight = round((entity.weight or 0.0) * decay_factor, 4)
-                updated += 1
+                decay_factor = math.pow(2, -days_elapsed / half_life_safe)
+                mappings.append({
+                    "id": entity.id,
+                    "weight": round((entity.weight or 0.0) * decay_factor, 4),
+                })
+
+            updated = 0
+            for i in range(0, len(mappings), _BULK_UPDATE_CHUNK):
+                db.bulk_update_mappings(GraphEntityORM, mappings[i : i + _BULK_UPDATE_CHUNK])
+                updated += min(_BULK_UPDATE_CHUNK, len(mappings) - i)
             db.commit()
             logger.info(
                 f"Knowledge decay applied to {updated} entities for user {user_id} "

@@ -7,13 +7,24 @@ from typing import List
 import numpy as np
 import logging
 import os
+import asyncio
 
 os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
 os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'
 
 from app.config import settings
+from app.core.circuit_breaker import get_circuit_breaker, CircuitBreakerError
 
 logger = logging.getLogger(__name__)
+
+# Circuit breaker for embedding model: trip if model loading or encoding fails
+_embedding_breaker = get_circuit_breaker(
+    name="embedding-model",
+    failure_threshold=3,
+    recovery_timeout=30.0,
+    slow_call_threshold=10.0,
+    max_concurrent_requests=2,
+)
 
 _SentenceTransformer = None
 
@@ -46,7 +57,7 @@ class EmbeddingService:
     @classmethod
     def encode(cls, texts: List[str]) -> np.ndarray:
         """
-        Encode texts into embeddings.
+        Encode texts into embeddings, protected by circuit breaker.
 
         Args:
             texts: List of text strings to encode
@@ -54,9 +65,21 @@ class EmbeddingService:
         Returns:
             numpy array of shape (len(texts), embedding_dimension)
         """
-        model = cls.load_model()
-        embeddings = model.encode(texts, convert_to_numpy=True)
-        return embeddings
+        def _do_encode():
+            model = cls.load_model()
+            return model.encode(texts, convert_to_numpy=True)
+
+        try:
+            return _embedding_breaker.sync_call(_do_encode)
+        except CircuitBreakerError as e:
+            logger.error(f"Embedding circuit breaker open: {e}")
+            # Return zero embeddings as safe fallback (search will return no results)
+            dim = settings.EMBEDDING_DIMENSION
+            return np.zeros((len(texts), dim), dtype=np.float32)
+        except Exception as e:
+            logger.error(f"Embedding encode error: {e}")
+            dim = settings.EMBEDDING_DIMENSION
+            return np.zeros((len(texts), dim), dtype=np.float32)
 
     @classmethod
     def encode_single(cls, text: str) -> np.ndarray:

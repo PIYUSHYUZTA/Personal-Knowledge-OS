@@ -3,11 +3,14 @@ Knowledge management API routes.
 Endpoints for file ingestion, search, and knowledge retrieval.
 """
 
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, File, UploadFile, Query, HTTPException, status, BackgroundTasks
 from sqlalchemy.orm import Session
 from typing import List
 import logging
 from pathlib import Path
+import os
 
 from app.database.connection import get_db
 from app.schemas import (
@@ -31,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/knowledge", tags=["Knowledge Management"])
 
-from app.routes.auth import get_current_user
+from app.middleware.auth import get_current_user
 @router.get(
     "/sources",
     response_model=List[KnowledgeSourceResponse],
@@ -55,7 +58,7 @@ def get_sources(
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found",
+                detail="Invalid or expired token",
             )
 
         sources = KnowledgeService.get_knowledge_sources(db, user.id)
@@ -77,7 +80,7 @@ def get_sources(
     description="Remove a file and all associated chunks",
 )
 def delete_source(
-    source_id: str,
+    source_id: UUID,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -97,12 +100,10 @@ def delete_source(
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found",
+                detail="Invalid or expired token",
             )
 
-        from uuid import UUID
-
-        success = KnowledgeService.delete_source(db, UUID(source_id), user.id)
+        success = KnowledgeService.delete_source(db, source_id, user.id)
 
         if not success:
             raise HTTPException(
@@ -112,6 +113,8 @@ def delete_source(
 
         return {"message": "Source deleted successfully"}
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Delete source error: {e}")
         raise HTTPException(
@@ -125,6 +128,46 @@ def delete_source(
 # ============================================================================
 
 
+def validate_file_content(contents: bytes, filename: str) -> None:
+    """Validate file content and signatures based on extension to prevent disguised uploads."""
+    if not contents:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File is empty",
+        )
+        
+    ext = Path(filename).suffix.lower()
+    
+    if ext == ".pdf":
+        # PDF files must start with %PDF
+        if not contents.startswith(b"%PDF"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid PDF file content signature",
+            )
+    elif ext == ".docx":
+        # DOCX files are zip packages and must start with PK\x03\x04
+        if not contents.startswith(b"PK\x03\x04"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid Word document content signature",
+            )
+    elif ext in (".txt", ".md"):
+        # Text/Markdown files must be valid UTF-8 and contain no null bytes
+        try:
+            decoded = contents.decode("utf-8")
+            if "\x00" in decoded:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Text file contains binary null characters",
+                )
+        except UnicodeDecodeError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid UTF-8 text file content",
+            )
+
+
 @router.post(
     "/upload",
     response_model=IngestionResponse,
@@ -134,8 +177,8 @@ def delete_source(
 )
 async def upload_file(
     file: UploadFile,
-    chunk_size: int = Query(512),
-    chunk_overlap: int = Query(50),
+    chunk_size: int = Query(512, ge=128, le=4096),
+    chunk_overlap: int = Query(50, ge=0, le=1024),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     background_tasks: BackgroundTasks = BackgroundTasks(),
@@ -163,7 +206,7 @@ async def upload_file(
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found",
+                detail="Invalid or expired token",
             )
 
         # Validate file
@@ -173,8 +216,23 @@ async def upload_file(
                 detail="No file provided",
             )
 
+        if chunk_overlap > chunk_size:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="chunk_overlap must be <= chunk_size",
+            )
+
+        # Sanitize filename to prevent path traversal
+        safe_filename = os.path.basename(file.filename)
+        safe_filename = safe_filename.replace("..", "").replace("/", "").replace("\\", "")
+        if not safe_filename:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid filename",
+            )
+
         # Check file extension
-        file_ext = Path(file.filename).suffix.lower()
+        file_ext = Path(safe_filename).suffix.lower()
         allowed_exts = [f".{ext}" for ext in settings.ALLOWED_EXTENSIONS]
 
         if file_ext not in allowed_exts:
@@ -187,7 +245,7 @@ async def upload_file(
         upload_dir = Path(settings.UPLOAD_DIR)
         upload_dir.mkdir(parents=True, exist_ok=True)
 
-        temp_path = upload_dir / f"{user.id}_{file.filename}"
+        temp_path = upload_dir / f"{user.id}_{safe_filename}"
 
         try:
             # Write file
@@ -197,6 +255,9 @@ async def upload_file(
                     status_code=status.HTTP_413_PAYLOAD_TOO_LARGE,
                     detail=f"File too large (max {settings.MAX_FILE_SIZE} bytes)",
                 )
+
+            # Validate actual content signatures/magic bytes
+            validate_file_content(contents, safe_filename)
 
             with open(temp_path, "wb") as f:
                 f.write(contents)
@@ -215,7 +276,7 @@ async def upload_file(
                     db,
                     user.id,
                     str(temp_path),
-                    file.filename,
+                    safe_filename,
                     chunk_config,
                 )
             else:
@@ -223,12 +284,12 @@ async def upload_file(
                 with open(temp_path, "r", encoding="utf-8") as f:
                     text = f.read()
 
-                source_type = file_ext.strip(".").lower()
+                source_type = "markdown" if file_ext == ".md" else "text"
                 source, chunks, embeddings = RAGIngestionService.ingest_text_content(
                     db,
                     user.id,
                     text,
-                    file.filename,
+                    safe_filename,
                     source_type=source_type,
                     chunk_config=chunk_config,
                 )
@@ -237,7 +298,7 @@ async def upload_file(
 
             return IngestionResponse(
                 source_id=source.id,
-                file_name=file.filename,
+                file_name=safe_filename,
                 chunks_created=len(chunks),
                 embeddings_created=len(embeddings),
                 status="complete",
@@ -289,7 +350,7 @@ def get_graph(
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found",
+                detail="Invalid or expired token",
             )
 
         entities = db.query(GraphEntity).filter(GraphEntity.user_id == user.id).all()
@@ -341,7 +402,7 @@ def get_stats(
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found",
+                detail="Invalid or expired token",
             )
 
         from app.services.rag_ingestion import RAGIngestionService

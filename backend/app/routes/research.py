@@ -44,7 +44,7 @@ async def research_from_url(
 
     user = db_session.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
 
     try:
         # Research the URL
