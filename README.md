@@ -1,299 +1,135 @@
-# Personal Knowledge OS (PKOS) + Project AURA
+# Personal Knowledge OS
 
-A unified, high-performance Personal Knowledge Operating System with semantic search, dual-persona AI, and 3D knowledge visualization.
+> Search your own notes and documents by meaning, on your own computer.
 
-## 🌟 Quick Start
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![React](https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
 
-### Prerequisites
-- Docker & Docker Compose
-- Python 3.11+ (for local development)
-- Node.js 20+ (for local development)
-- PostgreSQL 16 (with pgvector extension)
+Personal Knowledge OS (PKOS) turns your PDFs, Markdown files and text files into a searchable knowledge base. It splits each document into passages, works out what each passage means with a small language model, and finds the ones closest to your question.
 
-### Running with Docker Compose
+For example, asking "How often do I look after my bike?" finds a note that says "A bicycle chain should be cleaned and oiled every 200 kilometres", even though the two have no words in common.
 
-```bash
-# Clone and navigate
-cd "e:/Personal Knowledge Os"
+**Status:** the API works from sign-up to answers. The web app is a demo with sample data, and its sign-in form isn't connected to the API yet.
 
-# Create environment files
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env
+## Key features
 
-# Start all services
-docker-compose up -d
+- Upload PDF, Markdown and text files, up to 50 MB each
+- Search by meaning with a model that runs locally, so no API key is needed
+- Ask a question and get the matching passages back, with the name of the file they came from
+- Separate accounts, so each person sees only their own documents
+- Interactive API docs where you can try every request in the browser
+- A web dashboard design with a 3D knowledge graph (sample data)
 
-# Services will be available at:
-# - Backend API: http://localhost:8000
-# - Frontend: http://localhost:5173
-# - PostgreSQL: localhost:5432
-# - API Docs: http://localhost:8000/api/docs
-```
+## Screenshot
 
-### Local Development Setup
+![Personal Knowledge OS screenshot](docs/screenshot.png)
 
-#### Backend
-```bash
-cd backend
+<!-- Placeholder image: replace docs/screenshot.png with a real screenshot and keep the same file name. -->
 
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+## Quick start
 
-# Install dependencies
-pip install -r requirements.txt
+**You need:** [Python](https://www.python.org/downloads/) 3.11 to 3.13, [Git](https://git-scm.com) and about 3 GB of free disk space. You don't need Docker or a database server.
 
-# Create .env from example
-cp .env.example .env
+1. Get the code. The two dots in the address are correct, because the repository name ends with a dot.
 
-# Run database migrations (if using Alembic)
-alembic upgrade head
+   ```bash
+   git clone https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS..git pkos
+   cd pkos/backend
+   ```
 
-# Start FastAPI server
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
+2. Install it. This downloads about 400 MB (more on Linux), so the time depends on your connection.
 
-#### Frontend
+   Windows:
+
+   ```powershell
+   python -m venv venv
+   venv\Scripts\python -m pip install -r requirements.txt
+   ```
+
+   macOS or Linux:
+
+   ```bash
+   python3 -m venv venv
+   venv/bin/python -m pip install -r requirements.txt
+   ```
+
+3. Create the settings file. This command writes `backend/.env` with a local SQLite database and a random secret key. On macOS or Linux, use `python3`.
+
+   ```bash
+   python -c "import secrets; open('.env','w').write(f'DATABASE_URL=sqlite:///./data/pkos.db\nSECRET_KEY={secrets.token_hex(32)}\nAUTH_RATE_LIMIT_MAX_ATTEMPTS=1000\nCOMPRESSION_ENABLED=false\n')"
+   ```
+
+4. Start the server and leave it running. Press Ctrl+C when you want to stop it.
+
+   Windows:
+
+   ```powershell
+   venv\Scripts\python -m uvicorn app.main:app --port 8000 --env-file .env
+   ```
+
+   macOS or Linux:
+
+   ```bash
+   venv/bin/python -m uvicorn app.main:app --port 8000 --env-file .env
+   ```
+
+5. Open <http://localhost:8000/api/docs> in your browser. The first start can take up to a minute.
+
+## How to use it
+
+On the docs page, open a request, click **Try it out**, fill it in and click **Execute**.
+
+1. Open **POST /auth/register** and create an account with an email and a password of at least 8 characters:
+
+   ```json
+   { "email": "you@example.com", "password": "choose-a-password" }
+   ```
+
+2. Copy the `token` value from the response. Click **Authorize** at the top of the page, paste the token and confirm.
+3. Open **POST /knowledge/upload** and choose a PDF, Markdown or text file. The first upload takes about a minute, because it downloads the search model (about 90 MB).
+4. Open **POST /aura/query** and ask something about your file:
+
+   ```json
+   { "message": "What do my notes say about stacks?" }
+   ```
+
+The reply quotes the best matching passages from your documents.
+
+### See the web app demo
+
+This part needs [Node.js](https://nodejs.org) 20 or newer. On Windows, use Command Prompt for it, because PowerShell blocks `npm` by default. In a second terminal, from the `pkos` folder:
+
 ```bash
 cd frontend
-
-# Install dependencies
 npm install
-
-# Create .env from example
-cp .env.example .env
-
-# Start development server
 npm run dev
 ```
 
-## 📁 Project Structure
+Open <http://localhost:5173> and click **Initialize biometric override**. It's a simulated face scan, so you can deny camera access. The dashboard then opens with sample data.
 
-```
-PKOS/
-├── backend/                    # FastAPI Python backend
-│   ├── app/
-│   │   ├── main.py            # FastAPI entry point
-│   │   ├── config.py          # Configuration management
-│   │   ├── models.py          # SQLAlchemy ORM models
-│   │   ├── schemas.py         # Pydantic validation schemas
-│   │   ├── core/              # Security, JWT, MPC
-│   │   ├── routes/            # API endpoints
-│   │   ├── services/          # Business logic
-│   │   ├── database/          # Database setup
-│   │   └── utils/             # Utilities
-│   ├── requirements.txt        # Python dependencies
-│   ├── .env.example           # Environment template
-│   └── Dockerfile             # Container build
-│
-├── frontend/                   # React/TypeScript frontend
-│   ├── src/
-│   │   ├── components/        # React components
-│   │   ├── pages/            # Page components
-│   │   ├── context/          # React contexts
-│   │   ├── services/         # API clients
-│   │   ├── types/            # TypeScript types
-│   │   ├── App.tsx           # Root component
-│   │   └── main.tsx          # Entry point
-│   ├── package.json          # NPM dependencies
-│   ├── vite.config.ts        # Vite configuration
-│   ├── tsconfig.json         # TypeScript config
-│   ├── .env.example          # Environment template
-│   └── Dockerfile            # Container build
-│
-├── docker-compose.yml         # Orchestration
-├── .gitignore                # Git ignore patterns
-└── README.md                 # This file
-```
+## Tech stack
 
-## 🏗️ Architecture
+- **Backend:** Python, FastAPI, SQLAlchemy, Pydantic
+- **Search:** sentence-transformers (all-MiniLM-L6-v2), NumPy
+- **Database:** SQLite for local use, PostgreSQL with pgvector as an option
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Three.js, Zustand, TanStack Query
 
-### Backend Stack
-- **Framework**: FastAPI (async, high-performance)
-- **Database**: PostgreSQL with pgvector
-- **ORM**: SQLAlchemy
-- **Search**: Semantic embeddings (sentence-transformers)
-- **Authentication**: JWT + optional MPC
-- **API**: RESTful with WebSocket support
+## Troubleshooting
 
-### Frontend Stack
-- **Framework**: React 18 with TypeScript
-- **Build Tool**: Vite
-- **Styling**: Tailwind CSS
-- **State Management**: React Context + Zustand
-- **Visualization**: Three.js (3D knowledge map)
-- **HTTP Client**: Axios
+- **`SECRET_KEY` error at startup:** the `.env` file is missing. Repeat step 3 inside the `backend` folder, and use that command instead of copying `.env.example`.
+- **"Too many requests" (429):** start the server with `--env-file .env`, exactly as in step 4.
+- **Answers never quote your file, and the server log says `sentence-transformers not installed`:** on Windows 11, Smart App Control may be blocking the newest PyTorch release. Install an earlier one with `venv\Scripts\python -m pip install torch==2.12.0`, restart the server and upload the file again.
+- **Port 8000 is already in use:** add another port, such as `--port 8001`, and open the docs page on that port.
 
-### Database Schema
-- **Users**: Authentication and profiles
-- **Sessions**: User sessions with MPC handshakes
-- **Knowledge Sources**: PDF, Text, Markdown files
-- **Knowledge Chunks**: Semantic chunks with metadata
-- **Knowledge Embeddings**: Vector embeddings (pgvector)
-- **AURA State**: Persona and conversation state
-- **Conversation History**: Chat history
-- **Graph Entities/Relationships**: Knowledge graph (Neo4j optional)
+## What's next
 
-## 🤖 Project AURA Features
+- Connect the web app's sign-in, search and upload screens to the API
+- Write full answers with an AI model. The code for Claude, OpenAI and Gemini is in place but needs current model names
+- Bring the Docker setup in line with the steps above
 
-### Dual-Persona Logic
-1. **Advisor Mode**: Technical, precise, efficient responses
-2. **Friend Mode**: Empathetic, conversational, supportive
+## Author
 
-Persona switches based on query intent/keywords automatically.
-
-### RAG Pipeline
-- Semantic chunking of ingested documents
-- Vector embeddings with sentence-transformers
-- Similarity-based retrieval
-- Context-aware response generation
-
-### 🧠 Autonomous Agentic Reasoning (Phase 6)
-- **Multi-Step Reasoning**: 5-step pipeline (Analyze → Search → Verify → Synthesize → Finalize)
-- **Hybrid Inference**: Intelligent routing between local models (Ollama/Mistral) and cloud providers (Claude/GPT-4o)
-- **Skill Gap Mapper**: Real-time expertise tracking across 12 BCA domains with personalized study roadmaps
-- **Federated P2P Sync**: Secure, cloudless synchronization between home server and mobile devices via encrypted tunnels
-
-## 🔒 Security
-
-- **JWT Authentication**: Token-based auth with refresh tokens
-- **Password Hashing**: bcrypt with passlib
-- **MPC Handshake**: Optional multi-party computation security
-- **Federated Privacy**: Local-first data architecture ensures sensitive information never leaves your hardware
-
-- **CORS Protection**: Configurable origins
-- **SQL Injection Prevention**: Parameterized queries via SQLAlchemy
-
-## 📊 API Endpoints
-
-### Authentication
-- `POST /auth/register` - Create account
-- `POST /auth/login` - Login
-- `POST /auth/logout` - Logout
-- `GET /auth/verify` - Verify token
-- `POST /auth/refresh` - Refresh token
-
-### Knowledge Management
-- `POST /ingestion/upload` - Upload files
-- `POST /knowledge/search` - Semantic search
-- `GET /knowledge/sources` - List sources
-- `GET /knowledge/graph` - Get knowledge graph
-
-### AURA Chat
-- `POST /aura/query` - Send query
-- `GET /aura/history` - Get conversation history
-- `GET /aura/state` - Get AURA state
-
-### System
-- `GET /health` - Health check
-- `GET /status` - System status
-- `GET /version` - API version
-
-## 🚀 Deployment
-
-### Production with Docker
-
-```bash
-# Build images
-docker-compose build
-
-# Run containers
-docker-compose up -d
-
-# View logs
-docker-compose logs -f backend frontend
-
-# Stop services
-docker-compose down
-```
-
-### Environment Configuration
-
-Edit `.env` files to configure:
-- Database credentials
-- Secret keys
-- API URLs
-- Feature flags
-- Model parameters
-
-## 📝 Development
-
-### Code Quality
-- Type hints (mypy)
-- Linting (flake8, eslint)
-- Formatting (black, prettier)
-- Testing (pytest, jest)
-
-Run checks:
-```bash
-# Backend
-black backend/
-flake8 backend/
-mypy backend/
-pytest backend/
-
-# Frontend
-npm run lint
-npm run type-check
-npm run build
-```
-
-## 🔄 CI/CD
-
-GitHub Actions pipelines:
-- `.github/workflows/ci-backend.yml` - Backend tests & build
-- `.github/workflows/ci-frontend.yml` - Frontend tests & build
-- `.github/workflows/security-scan.yml` - Security analysis
-
-## 📚 Documentation
-
-- **ARCHITECTURE.md** - System design details
-- **API_CONTRACT.md** - API specifications
-- **DATABASE_SCHEMA.md** - Database design
-- **AURA_PERSONA_LOGIC.md** - AI persona implementation
-- **DEPLOYMENT.md** - Production setup guide
-
-## 🆘 Troubleshooting
-
-### Database Connection Error
-```bash
-# Check PostgreSQL is running
-docker-compose ps
-
-# Verify DATABASE_URL in .env
-cat backend/.env | grep DATABASE_URL
-```
-
-### Port Already in Use
-```bash
-# Change ports in docker-compose.yml or .env
-BACKEND_PORT=8001
-FRONTEND_PORT=5174
-```
-
-### Build Failures
-```bash
-# Clear containers and rebuild
-docker-compose down -v
-docker-compose build --no-cache
-```
-
-## 📄 License
-
-MIT License - See LICENSE file for details
-
-## 👥 Authors
-
-- Piyush Nawani - Lead Architect
-
-## 🔗 Links
-
-- API Documentation: [Swagger UI](http://localhost:8000/api/docs)
-- ReDoc: [ReDoc](http://localhost:8000/api/redoc)
-- Frontend: [http://localhost:5173](http://localhost:5173)
-
----
-
-**Status**: Beta (v1.6.0-sovereign)
-**Last Updated**: 2026-04-24
-# Personal-Knowledge-OS.
+Piyush Nawani · [GitHub](https://github.com/PIYUSHYUZTA) · [LinkedIn](https://www.linkedin.com/in/piyush-nawani-b60030249)
