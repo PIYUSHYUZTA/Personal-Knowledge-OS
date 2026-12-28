@@ -23,11 +23,15 @@ For example, asking "How often do I look after my bike?" finds a note that says 
 - Interactive API docs where you can try every request in the browser
 - A web dashboard design with a 3D knowledge graph (sample data)
 
-## Screenshot
+## Screenshots
 
-![Personal Knowledge OS screenshot](docs/screenshot.png)
+**A real search.** On the API docs page, the question "How often do I look after my bike?" finds the note about bicycle chains.
 
-<!-- Placeholder image: replace docs/screenshot.png with a real screenshot and keep the same file name. -->
+![API docs page: the question about the bike returns a passage from cycling.md, which says that a bicycle chain should be cleaned and oiled every 200 kilometres](docs/screenshot.jpg)
+
+**The web app demo.** It isn't connected to the API yet, so its numbers are sample data.
+
+![Demo dashboard with a search bar, a glowing knowledge graph and three cards with sample numbers](docs/dashboard.jpg)
 
 ## Quick start
 
@@ -121,7 +125,7 @@ Open <http://localhost:5173> and click **Initialize biometric override**. It's a
 
 - **`SECRET_KEY` error at startup:** the `.env` file is missing. Repeat step 3 inside the `backend` folder, and use that command instead of copying `.env.example`.
 - **"Too many requests" (429):** start the server with `--env-file .env`, exactly as in step 4.
-- **Answers never quote your file, and the server log says `sentence-transformers not installed`:** on Windows 11, Smart App Control may be blocking the newest PyTorch release. Install an earlier one with `venv\Scripts\python -m pip install torch==2.12.0`, restart the server and upload the file again.
+- **Answers never quote your file, and the server log says `sentence-transformers not installed`:** on Windows 11, Smart App Control may be blocking the newest release of PyTorch, regex or scikit-learn. Install earlier ones with `venv\Scripts\python -m pip install torch==2.12.0 regex==2025.11.3 scikit-learn==1.7.2`, restart the server and upload the file again.
 - **Port 8000 is already in use:** add another port, such as `--port 8001`, and open the docs page on that port.
 
 ## What's next
@@ -129,6 +133,10 @@ Open <http://localhost:5173> and click **Initialize biometric override**. It's a
 - Connect the web app's sign-in, search and upload screens to the API
 - Write full answers with an AI model. The code for Claude, OpenAI and Gemini is in place but needs current model names
 - Bring the Docker setup in line with the steps above
+
+## How I built it
+
+I designed the architecture, the features and the user flow, and built the code with AI tools such as Claude and GitHub Copilot.
 
 ## Author
 
