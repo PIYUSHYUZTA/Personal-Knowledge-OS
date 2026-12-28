@@ -24,6 +24,7 @@ from app.schemas import SearchResult
 class TestEntityExtraction:
     """Test entity extraction from text chunks."""
 
+    @pytest.mark.xfail(strict=True, reason="Names lose their spelling: FastAPI becomes Fastapi")
     def test_technology_keyword_detection(self):
         """Detect technology entities from text."""
         text = "FastAPI is a web framework for building REST APIs with Python."

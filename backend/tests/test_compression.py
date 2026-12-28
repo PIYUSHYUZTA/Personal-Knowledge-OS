@@ -3,11 +3,11 @@ import gzip
 from fastapi import FastAPI
 from fastapi.responses import Response
 from fastapi.testclient import TestClient
-from app.middleware.compression import SafeGZipMiddleware
+from app.middleware.compression import SafeCompressionMiddleware
 
 # Setup a dummy app for compression tests
 test_app = FastAPI()
-test_app.add_middleware(SafeGZipMiddleware, minimum_size=1000)
+test_app.add_middleware(SafeCompressionMiddleware, minimum_size=1000)
 
 @test_app.get("/json-large")
 def get_large_json():

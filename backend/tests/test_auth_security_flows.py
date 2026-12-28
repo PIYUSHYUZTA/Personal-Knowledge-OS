@@ -373,6 +373,9 @@ def test_legacy_password_verification_and_migration():
 
 
 def test_forgot_password_and_signup_leaks():
+    account = {"email": "flow_user@example.com", "username": "flow_user", "password": "Password123"}
+    assert client.post("/auth/register", json=account).status_code == 201
+
     # 1. Test /auth/forgot-password always returns standard message
     resp1 = client.post("/auth/forgot-password", json={"email": "flow_user@example.com"})
     assert resp1.status_code == 200
