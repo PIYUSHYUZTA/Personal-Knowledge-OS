@@ -8,7 +8,7 @@
 ![React](https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
 
-Personal Knowledge OS (PKOS) turns your PDFs, Markdown files and text files into a searchable knowledge base. It splits each document into passages, works out what each passage means with a small language model, and finds the ones closest to your question.
+Personal Knowledge OS (PKOS) turns your PDFs, Markdown files and text files into a searchable knowledge base. It splits each document into passages, works out what each passage and each sentence means with a small language model, and finds the passages closest to your question.
 
 For example, asking "How often do I look after my bike?" finds a note that says "A bicycle chain should be cleaned and oiled every 200 kilometres", even though the two have no words in common.
 
@@ -32,6 +32,33 @@ For example, asking "How often do I look after my bike?" finds a note that says 
 **The web app demo.** It isn't connected to the API yet, so its numbers are sample data.
 
 ![Demo dashboard with a search bar, a glowing knowledge graph and three cards with sample numbers](docs/dashboard.jpg)
+
+## How well the search works
+
+The repository includes a small test: 84 questions about 16 sample notes. The notes answer 64 of them, mostly in other words than the question. The other 20 have no answer in the notes.
+
+| | First version | Now |
+| --- | --- | --- |
+| The reply quotes the answer | 28 of 64 | **55 of 64** |
+| The right passage comes first | 32 of 64 | **48 of 64** |
+| There is no answer, but a passage is shown as one | **2 of 20** | 6 of 20 |
+
+Two changes made the difference:
+
+- **Single sentences count.** The first version compared the question with whole passages, where one fitting sentence gets lost among the others. Now it is compared with every sentence as well.
+- **Weak matches come with a warning.** The first version hid everything below a similarity of 0.3. Now a passage counts as an answer from 0.35, and if there is none, the closest one from 0.2 is shown with a warning.
+
+The settings were chosen with about half of the questions. On the others, the reply quotes the answer to 23 of 30 questions instead of 10.
+
+The weak spot is the last row of the table: the search finds notes about the same topic, but it can't tell whether they really answer the question.
+
+After the quick start, you can run the test yourself from the `backend` folder. It takes less than a minute:
+
+```bash
+venv/bin/python evaluation/score_search.py --misses
+```
+
+On Windows, start the command with `venv\Scripts\python` instead.
 
 ## Quick start
 
@@ -100,7 +127,7 @@ On the docs page, open a request, click **Try it out**, fill it in and click **E
    { "message": "What do my notes say about stacks?" }
    ```
 
-The reply quotes the best matching passages from your documents.
+The reply quotes up to three matching passages, with their file names. If nothing matches well, it shows the closest passage with a warning or says that it found nothing.
 
 ### See the web app demo
 
@@ -125,12 +152,13 @@ Open <http://localhost:5173> and click **Initialize biometric override**. It's a
 
 - **`SECRET_KEY` error at startup:** the `.env` file is missing. Repeat step 3 inside the `backend` folder, and use that command instead of copying `.env.example`.
 - **"Too many requests" (429):** start the server with `--env-file .env`, exactly as in step 4.
-- **Answers never quote your file, and the server log says `sentence-transformers not installed`:** on Windows 11, Smart App Control may be blocking the newest release of PyTorch, regex or scikit-learn. Install earlier ones with `venv\Scripts\python -m pip install torch==2.12.0 regex==2025.11.3 scikit-learn==1.7.2`, restart the server and upload the file again.
+- **The reply is always "I found nothing about this in your notes", and the server log says `sentence-transformers not installed`:** on Windows 11, Smart App Control may be blocking the newest release of PyTorch, regex or scikit-learn. Install earlier ones with `venv\Scripts\python -m pip install torch==2.12.0 regex==2025.11.3 scikit-learn==1.7.2`, restart the server and upload the file again.
 - **Port 8000 is already in use:** add another port, such as `--port 8001`, and open the docs page on that port.
 
 ## What's next
 
 - Connect the web app's sign-in, search and upload screens to the API
+- Check whether a passage really answers the question, so that fewer wrong ones are shown
 - Write full answers with an AI model. The code for Claude, OpenAI and Gemini is in place but needs current model names
 - Bring the Docker setup in line with the steps above
 
