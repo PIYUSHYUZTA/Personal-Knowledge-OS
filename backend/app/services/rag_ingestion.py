@@ -35,14 +35,14 @@ class ChunkingConfig(BaseModel):
     """Configuration for chunking behavior."""
 
     chunk_size: int = 512
-    chunk_overlap: int = 50
+    chunk_overlap: int = 0  # not needed, because each sentence is searchable by itself
     strategy: str = "recursive"  # "fixed", "recursive", "semantic", "page"
 
 
 class RecursiveCharacterSplitter:
     """
-    Splits text recursively by a list of separators.
-    Tries to keep semantically meaningful chunks together.
+    Splits text into passages. Paragraphs stay whole where possible. Only a paragraph
+    that is too long is cut at line breaks, then at sentences, then at words.
     """
 
     SEPARATORS = [
@@ -57,70 +57,71 @@ class RecursiveCharacterSplitter:
     def split_text(
         text: str,
         chunk_size: int = 512,
-        chunk_overlap: int = 50,
+        chunk_overlap: int = 0,
         separators: Optional[List[str]] = None,
     ) -> List[str]:
         """
-        Split text recursively while preserving semantic boundaries.
+        Split text into passages of at most chunk_size characters.
 
         Args:
             text: Input text
-            chunk_size: Target chunk size
-            chunk_overlap: Overlap between chunks
+            chunk_size: Longest allowed passage, overlap included
+            chunk_overlap: Characters to repeat from the previous passage,
+                at most half of chunk_size
             separators: Custom separators (defaults to SEPARATORS)
 
         Returns:
-            List of text chunks
+            List of passages
         """
         if separators is None:
             separators = RecursiveCharacterSplitter.SEPARATORS
+        chunk_overlap = min(chunk_overlap, chunk_size // 2)
+        limit = chunk_size - chunk_overlap - 1 if chunk_overlap else chunk_size
 
-        final_chunks = []
-        separator = separators[-1]
+        # Join neighbouring parts for as long as they fit into one passage
+        passages = []
+        current = ""
+        for part in RecursiveCharacterSplitter._cut(text, limit, separators):
+            if current.strip() and len((current + part).strip()) > limit:
+                passages.append(current.strip())
+                current = ""
+            current += part
+        if current.strip():
+            passages.append(current.strip())
 
-        # Find the right separator to split on
-        for _s in separators:
-            if _s == "":
-                separator = _s
-                break
-            if _s in text:
-                separator = _s
-                break
+        if not chunk_overlap:
+            return passages
 
-        # Split on the separator
-        if separator:
-            splits = text.split(separator)
-        else:
-            splits = list(text)
-
-        # Filter out empty splits
-        good_splits = [s for s in splits if s.strip()]
-
-        # Merge small splits
-        merged_text = ""
-        for split in good_splits:
-            if len(merged_text) + len(split) < chunk_size:
-                merged_text += split + separator
-            else:
-                if merged_text:
-                    final_chunks.append(merged_text.strip())
-                merged_text = split + separator
-
-        if merged_text:
-            final_chunks.append(merged_text.strip())
-
-        # Add overlaps
-        output = []
-        for i, chunk in enumerate(final_chunks):
-            if i > 0 and chunk_overlap > 0:
-                # Add context from previous chunk
-                prev_chunk = final_chunks[i - 1]
-                overlap_text = prev_chunk[-chunk_overlap:] if len(prev_chunk) > chunk_overlap else prev_chunk
-                output.append(overlap_text + " " + chunk)
-            else:
-                output.append(chunk)
+        # Start each passage with the last words of the one before it
+        output = passages[:1]
+        for previous, passage in zip(passages, passages[1:]):
+            tail = previous[-chunk_overlap:]
+            tail = tail[tail.find(" ") + 1:]  # the first word may be cut in half
+            output.append(f"{tail} {passage}")
 
         return output
+
+    @staticmethod
+    def _cut(text: str, limit: int, separators: List[str]) -> List[str]:
+        """
+        Cut text into parts that fit the limit, using the first separator that occurs in it
+        and finer ones only for parts that are still too long. No character gets lost.
+        """
+        if len(text.strip()) <= limit:
+            return [text]
+
+        for i, separator in enumerate(separators):
+            if separator and separator in text:
+                pieces = text.split(separator)
+                pieces = [piece + separator for piece in pieces[:-1]] + pieces[-1:]
+                finer = separators[i + 1:]
+                return [
+                    part
+                    for piece in pieces
+                    for part in RecursiveCharacterSplitter._cut(piece, limit, finer)
+                ]
+
+        return [text[start:start + limit] for start in range(0, len(text), limit)]
 
 
 class SemanticSplitter:
@@ -210,10 +211,16 @@ class PDFExtractor:
 
             for page_idx in range(doc.page_count):
                 page = doc[page_idx]
-                text = page.get_text()
+
+                # Put a blank line between paragraphs, so that the splitter can see them.
+                # A block is (x0, y0, x1, y1, text, number, type), and type 0 means text.
+                paragraphs = [
+                    block[4].strip() for block in page.get_text("blocks") if block[6] == 0
+                ]
+                text = "\n\n".join(paragraph for paragraph in paragraphs if paragraph)
 
                 # Mark page boundaries
-                full_text += f"\n[PAGE {page_idx + 1}]\n"
+                full_text += f"\n\n[PAGE {page_idx + 1}]\n\n"
                 full_text += text
 
                 page_breaks[page_idx] = len(full_text)
@@ -400,13 +407,10 @@ class RAGIngestionService:
             logger.info(f"Generating embeddings for {len(chunks)} chunks")
 
             chunk_texts = [c.chunk_text for c in chunks]
-            embedding_vectors = EmbeddingService.encode(chunk_texts)
+            embedding_vectors = EmbeddingService.encode_passages(chunk_texts)
 
             embeddings = []
-            for chunk, embedding_vector in zip(chunks, embedding_vectors):
-                # Ensure embedding is float32 for pgvector
-                embedding_bytes = embedding_vector.astype("float32").tobytes()
-
+            for chunk, embedding_bytes in zip(chunks, embedding_vectors):
                 embedding = KnowledgeEmbedding(
                     chunk_id=chunk.id,
                     user_id=user_id,
@@ -513,12 +517,10 @@ class RAGIngestionService:
 
             # Generate embeddings
             chunk_texts = [c.chunk_text for c in chunks]
-            embedding_vectors = EmbeddingService.encode(chunk_texts)
+            embedding_vectors = EmbeddingService.encode_passages(chunk_texts)
 
             embeddings = []
-            for chunk, embedding_vector in zip(chunks, embedding_vectors):
-                embedding_bytes = embedding_vector.astype("float32").tobytes()
-
+            for chunk, embedding_bytes in zip(chunks, embedding_vectors):
                 embedding = KnowledgeEmbedding(
                     chunk_id=chunk.id,
                     user_id=user_id,

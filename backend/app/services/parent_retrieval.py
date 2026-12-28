@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 import logging
 
+from app.config import settings
 from app.models import KnowledgeChunk, KnowledgeEmbedding
 from app.schemas import SearchResult
 from app.services.embedding_service import EmbeddingService
@@ -92,7 +93,7 @@ class ParentDocumentRetriever:
         user_id: UUID,
         query: str,
         top_k: int = 5,
-        min_similarity: float = 0.3,
+        min_similarity: float = settings.SEARCH_MIN_SIMILARITY,
         context_range: int = 2,
     ) -> List[Tuple[SearchResult, str]]:
         """
@@ -112,14 +113,15 @@ class ParentDocumentRetriever:
             results_with_context = []
 
             # Step 2: For each result, retrieve parent context
+            # The database stores ids as text, but a SearchResult holds UUID objects
             for result in initial_results:
                 parent_chunks = ParentDocumentRetriever.get_parent_chunks(
                     db,
                     user_id,
-                    result.source_id,
+                    str(result.source_id),
                     # Find the chunk index from the result
                     db.query(KnowledgeChunk)
-                    .filter(KnowledgeChunk.id == result.chunk_id)
+                    .filter(KnowledgeChunk.id == str(result.chunk_id))
                     .first()
                     .chunk_index,
                     context_range=context_range,
@@ -208,10 +210,10 @@ class ParentDocumentRetriever:
             if not target_chunk or not target_chunk.embedding:
                 return []
 
-            # Get target embedding
+            # Get target embedding (the first vector is that of the whole chunk)
             target_embedding = np.frombuffer(
                 target_chunk.embedding.embedding_vector, dtype=np.float32
-            )
+            )[:settings.EMBEDDING_DIMENSION]
 
             # Get all chunks from same source
             all_chunks = (
@@ -231,7 +233,7 @@ class ParentDocumentRetriever:
                 if chunk.embedding:
                     chunk_embedding = np.frombuffer(
                         chunk.embedding.embedding_vector, dtype=np.float32
-                    )
+                    )[:settings.EMBEDDING_DIMENSION]
 
                     similarity = EmbeddingService.cosine_similarity(
                         target_embedding, chunk_embedding

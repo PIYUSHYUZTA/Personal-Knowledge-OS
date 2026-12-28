@@ -178,7 +178,7 @@ def validate_file_content(contents: bytes, filename: str) -> None:
 async def upload_file(
     file: UploadFile,
     chunk_size: int = Query(512, ge=128, le=4096),
-    chunk_overlap: int = Query(50, ge=0, le=1024),
+    chunk_overlap: int = Query(0, ge=0, le=1024),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     background_tasks: BackgroundTasks = BackgroundTasks(),
@@ -191,7 +191,7 @@ async def upload_file(
 
     **Query Parameters:**
     - chunk_size: Size of text chunks (default 512)
-    - chunk_overlap: Overlap between chunks (default 50)
+    - chunk_overlap: Overlap between chunks (default 0)
     - token: JWT access token
 
     **Returns:**

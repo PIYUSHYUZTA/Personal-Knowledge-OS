@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 import logging
 
+from app.config import settings
 from app.services.knowledge_service import KnowledgeService
 from app.services.graph_service import Neo4jGraphService
 from app.services.parent_retrieval import ParentDocumentRetriever
@@ -125,7 +126,7 @@ class HybridRetrievalEngine:
         query: str,
         top_k: int = 5,
         graph_depth: int = 2,
-        min_similarity: float = 0.3,
+        min_similarity: float = settings.SEARCH_MIN_SIMILARITY,
     ) -> Dict[str, Any]:
         """
         Retrieve hybrid context packet combining semantic + graph data.

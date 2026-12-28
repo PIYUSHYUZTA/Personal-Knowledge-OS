@@ -194,13 +194,10 @@ class WebIngestionBridge:
             logger.info(f"Generating embeddings for {len(chunks)} chunks")
 
             chunk_texts = [c.chunk_text for c in chunks]
-            embedding_vectors = EmbeddingService.encode(chunk_texts)
+            embedding_vectors = EmbeddingService.encode_passages(chunk_texts)
 
             embeddings = []
-            for chunk, embedding_vector in zip(chunks, embedding_vectors):
-                # Ensure embedding is float32 for pgvector
-                embedding_bytes = embedding_vector.astype("float32").tobytes()
-
+            for chunk, embedding_bytes in zip(chunks, embedding_vectors):
                 embedding = KnowledgeEmbedding(
                     chunk_id=chunk.id,
                     user_id=web_content.user_id,

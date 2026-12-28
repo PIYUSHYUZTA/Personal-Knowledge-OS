@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 import logging
 import os
 
-from app.models import ConversationHistory, User
+from app.models import ConversationHistory, PersonaType, User
 from app.schemas import SearchResult
 from app.services.knowledge_service import KnowledgeService
 from app.services.parent_retrieval import ParentDocumentRetriever
@@ -145,25 +145,75 @@ class TechnicalReasoningEngine:
         return context
 
     @staticmethod
+    def _llm_enabled() -> bool:
+        """An LLM writes the answers only if the user has switched that on."""
+        return os.getenv("AURA_ENABLE_LLM_RESPONSES", "false").lower() == "true"
+
+    @staticmethod
     def generate_technical_response(
         context: TechnicalReasoningContext,
         parent_context: Optional[str] = None,
     ) -> Tuple[str, float]:
-        logger.info("Generating technical response via LLM")
         """
-        Generate a technically rigorous response with parent document context.
+        Answer a question from the user's notes.
+
+        The answer quotes the matching passages. With AURA_ENABLE_LLM_RESPONSES=true, an
+        LLM writes it instead, and the passages are quoted only if the LLM fails.
 
         Args:
             context: TechnicalReasoningContext from analysis
-            parent_context: Parent document context for enrichment
+            parent_context: Matching passages with the text around them, for the LLM
 
         Returns:
-            (response_text, confidence_score)
+            (answer, confidence). The confidence is the similarity of the best passage,
+            or 0 if nothing matches.
         """
-        query = context.query
-        response_parts = []
+        results = context.retrieved_results
+        confidence = round(max((r.similarity_score for r in results), default=0.0), 2)
 
-        # Attempt to use LLMFactory for real response
+        if TechnicalReasoningEngine._llm_enabled():
+            try:
+                return TechnicalReasoningEngine._ask_llm(context, parent_context), confidence
+            except Exception:
+                logger.exception("The LLM gave no answer, quoting the passages instead")
+
+        return TechnicalReasoningEngine._quote_passages(results), confidence
+
+    @staticmethod
+    def _quote_passages(results: List[SearchResult]) -> str:
+        """
+        Show the strong matches word for word, with their file names. If there are none,
+        show only the closest passage, with a warning.
+        """
+        if not results:
+            return (
+                "I found nothing about this in your notes. "
+                "Try other words, or upload a document about it."
+            )
+
+        strong = [r for r in results if KnowledgeService.is_strong_match(r.similarity_score)]
+        if strong:
+            parts = ["## From your notes"]
+        else:
+            parts = [
+                "## No clear match in your notes",
+                "This passage comes closest, but it may not answer your question.",
+            ]
+
+        for result in strong[:3] or results[:1]:
+            quote = "\n".join(f"> {line}".rstrip() for line in result.chunk_text.splitlines())
+            parts.append(
+                f"**{result.file_name}** (similarity {result.similarity_score:.2f})\n\n{quote}"
+            )
+
+        return "\n\n".join(parts)
+
+    @staticmethod
+    def _ask_llm(
+        context: TechnicalReasoningContext,
+        parent_context: Optional[str] = None,
+    ) -> str:
+        """Let the configured LLM write the answer from the matching passages."""
         # Structured prompt for architectural rigor
         system_prompt = (
             "You are AURA (Architectural Unified Reasoning Assistant), a high-end technical expert. "
@@ -174,7 +224,7 @@ class TechnicalReasoningEngine:
         )
 
         prompt = (
-            f"USER QUERY: {query}\n\n"
+            f"USER QUERY: {context.query}\n\n"
             f"TECHNICAL CONTEXT:\n{parent_context or context.retrieved_results}\n\n"
             "INSTRUCTIONS:\n"
             "1. Analyze the query against the provided context.\n"
@@ -188,137 +238,24 @@ class TechnicalReasoningEngine:
             "### Performance & Security\n[Tradeoffs]\n"
         )
 
+        # Inform LLM if grounding context is missing
+        if not context.retrieved_results:
+            logger.info("No knowledge base context found; generating general technical response via LLM")
+            system_prompt += " NOTE: No specific user documents were found. Provide a general technical answer but acknowledge that it is not grounded in the user's specific knowledge base."
+
+        provider = LLMFactory.get_provider()
         try:
-            if os.getenv("AURA_ENABLE_LLM_RESPONSES", "false").lower() != "true":
-                return TechnicalReasoningEngine._generate_contextual_response(
-                    context,
-                    parent_context,
-                )
+            asyncio.get_running_loop()
+            raise RuntimeError("Synchronous technical response called from an active event loop")
+        except RuntimeError as loop_error:
+            if "active event loop" in str(loop_error):
+                raise
 
-            # Inform LLM if grounding context is missing
-            current_system_prompt = system_prompt
-            if not context.retrieved_results:
-                logger.info("No knowledge base context found; generating general technical response via LLM")
-                current_system_prompt += " NOTE: No specific user documents were found. Provide a general technical answer but acknowledge that it is not grounded in the user's specific knowledge base."
-
-            provider = LLMFactory.get_provider()
-            try:
-                asyncio.get_running_loop()
-                raise RuntimeError("Synchronous technical response called from an active event loop")
-            except RuntimeError as loop_error:
-                if "active event loop" in str(loop_error):
-                    raise
-
-            llm_response = asyncio.run(provider.generate(
-                prompt=prompt,
-                system_prompt=current_system_prompt
-            ))
-            response = llm_response.get("content", str(llm_response))
-            confidence = 0.95 if context.retrieved_results else 0.7
-            return response, confidence
-
-        except Exception as e:
-            import traceback
-            logger.error(f"TECHNICAL REASONING ERROR: {e}")
-            logger.error(traceback.format_exc())
-            logger.warning(f"Using manual fallback response due to error: {e}")
-            
-            # Static fallback if LLM fails
-            if not context.retrieved_results:
-                return TechnicalReasoningEngine._generate_general_response(query), 0.5
-
-            # Manual construction if LLM fails but we HAVE context
-            response_parts = ["## Technical Analysis (Manual Fallback)\n"]
-            response_parts.append(f"**Query**: {query}\n")
-
-            if parent_context:
-                response_parts.append("### Relevant Context from Knowledge Base\n")
-                response_parts.append(f"```\n{parent_context[:1000]}\n```\n")
-
-            # Domain-specific analysis
-            if "database" in context.identified_domains:
-                response_parts.append(
-                    "\n### Database Considerations\n"
-                    "- Use appropriate indexes for query optimization\n"
-                    "- Consider normalized vs denormalized schemas\n"
-                )
-
-            return "\n".join(response_parts), 0.6
-
-        except Exception as e:
-            import traceback
-            logger.error(f"TECHNICAL REASONING ERROR: {e}")
-            logger.error(traceback.format_exc())
-            return TechnicalReasoningEngine._generate_general_response(query), 0.5
-
-    @staticmethod
-    def _generate_contextual_response(
-        context: TechnicalReasoningContext,
-        parent_context: Optional[str] = None,
-    ) -> Tuple[str, float]:
-        """Generate a deterministic technical answer without external LLM latency."""
-        query = context.query
-        response_parts = ["## Technical Analysis\n", f"**Query**: {query}\n"]
-
-        if parent_context:
-            response_parts.append("### Relevant Knowledge Base Context\n")
-            response_parts.append(parent_context[:1500])
-            response_parts.append("\n")
-        elif context.retrieved_results:
-            response_parts.append("### Relevant Knowledge Base Context\n")
-            for result in context.retrieved_results[:3]:
-                response_parts.append(f"- {result.file_name}: {result.chunk_text}\n")
-        else:
-            response_parts.append(
-                "This answer is based on general engineering practice because no matching knowledge-base context was found.\n"
-            )
-
-        response_parts.append("### Architectural Approach\n")
-        if "security" in context.identified_domains:
-            response_parts.append(
-                "- Validate and parameterize all inputs; avoid string-built queries.\n"
-                "- Use least-privilege credentials and keep sensitive details out of responses and logs.\n"
-            )
-        if "database" in context.identified_domains:
-            response_parts.append(
-                "- Add indexes for frequently filtered or joined columns.\n"
-                "- Check query plans before changing schema or denormalizing data.\n"
-            )
-        if "performance" in context.identified_domains:
-            response_parts.append(
-                "- Measure latency first, cache stable reads, and remove expensive work from request paths.\n"
-                "- Keep response payloads compact and paginate large datasets.\n"
-            )
-        if not context.identified_domains:
-            response_parts.append(
-                "- Break the problem into validation, data access, business logic, and operational concerns.\n"
-            )
-
-        response_parts.append("### Performance & Security\n")
-        response_parts.append(
-            "Prefer explicit validation, bounded resource usage, consistent error handling, and tests around failure paths.\n"
-        )
-
-        confidence = 0.85 if context.retrieved_results else 0.65
-        return "\n".join(response_parts), confidence
-
-    @staticmethod
-    def _generate_general_response(query: str) -> str:
-        """Generate response when no knowledge base context available."""
-        return f"""# Technical Response
-
-**Query**: {query}
-
-Your knowledge base doesn't contain directly relevant information for this query. However, here are general technical considerations:
-
-1. **Check Prerequisites**: Ensure you understand foundational concepts
-2. **Narrow the Scope**: Break complex problems into smaller components
-3. **Research Best Practices**: Look for industry-standard approaches
-4. **Validate with Tests**: Verify your implementation with comprehensive tests
-5. **Document Decisions**: Record architectural decisions and tradeoffs
-
-**Recommendation**: Add relevant technical documentation to your knowledge base for more targeted responses.
-"""
+        llm_response = asyncio.run(provider.generate(
+            prompt=prompt,
+            system_prompt=system_prompt
+        ))
+        return llm_response.get("content", str(llm_response))
 
     @staticmethod
     def save_technical_interaction(
@@ -362,8 +299,8 @@ Your knowledge base doesn't contain directly relevant information for this query
                 user_id=user_id,
                 user_message=user_query,
                 aura_response=reasoning_response,
-                persona_used="TECHNICAL",  # Technical reasoning engine
-                retrieved_knowledge_ids=[r.chunk_id for r in retrieved_sources],
+                persona_used=PersonaType.TECHNICAL,
+                retrieved_knowledge_ids=[str(r.chunk_id) for r in retrieved_sources],
                 confidence_score=confidence_score,
             )
 
@@ -407,7 +344,7 @@ Your knowledge base doesn't contain directly relevant information for this query
             retrieved_results = []
             if has_sources:
                 retrieved_results = KnowledgeService.semantic_search(
-                    db, user_id, query, top_k=5, min_similarity=0.3
+                    db, user_id, query, top_k=5
                 )
 
             # Step 2: Analyze query and retrieve context
@@ -415,8 +352,13 @@ Your knowledge base doesn't contain directly relevant information for this query
                 db, user_id, query, retrieved_results
             )
 
+            # Only an LLM needs the text around the passages
             parent_context = None
-            if use_parent_context and retrieved_results:
+            if (
+                use_parent_context
+                and retrieved_results
+                and TechnicalReasoningEngine._llm_enabled()
+            ):
                 results_with_context = ParentDocumentRetriever.semantic_search_with_parent_context(
                     db, user_id, query, context_range=context_range
                 )

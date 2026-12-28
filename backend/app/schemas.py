@@ -10,6 +10,8 @@ from uuid import UUID
 import html
 import re
 
+from app.config import settings
+
 # ============================================================================
 # AUTH SCHEMAS
 # ============================================================================
@@ -228,7 +230,7 @@ class SearchRequest(BaseModel):
     """Request for semantic search."""
     query: str = Field(..., min_length=3)
     top_k: int = Field(5, ge=1, le=50)
-    min_similarity: float = Field(0.3, ge=0.0, le=1.0)
+    min_similarity: float = Field(settings.SEARCH_MIN_SIMILARITY, ge=0.0, le=1.0)
 
 class SearchResponse(BaseModel):
     """Response with search results."""

@@ -9,9 +9,9 @@ from datetime import datetime, timezone
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 import math
-import numpy as np
 import logging
 
+from app.config import settings
 from app.models import KnowledgeChunk, KnowledgeEmbedding, KnowledgeSource, User, GraphEntity as GraphEntityORM
 from app.schemas import SearchResult
 from app.services.embedding_service import EmbeddingService
@@ -111,12 +111,17 @@ class KnowledgeService:
     """Manages knowledge retrieval and semantic search."""
 
     @staticmethod
+    def is_strong_match(similarity: float) -> bool:
+        """Whether a passage is similar enough to count as an answer."""
+        return similarity >= settings.SEARCH_STRONG_SIMILARITY
+
+    @staticmethod
     def semantic_search(
         db: Session,
         user_id: UUID,
         query: str,
         top_k: int = 5,
-        min_similarity: float = 0.3
+        min_similarity: float = settings.SEARCH_MIN_SIMILARITY
     ) -> List[SearchResult]:
         """
         Perform semantic search on user's knowledge base.
@@ -151,10 +156,9 @@ class KnowledgeService:
             for emb in embeddings_db:
                 # In production, use actual vector similarity from pgvector
                 # For now, use numpy-based similarity
-                chunk_embedding = np.frombuffer(emb.embedding_vector, dtype=np.float32)
-                similarity = EmbeddingService.cosine_similarity(
+                similarity = EmbeddingService.best_similarity(
                     query_embedding,
-                    chunk_embedding
+                    emb.embedding_vector
                 )
 
                 if similarity >= min_similarity:
@@ -173,7 +177,7 @@ class KnowledgeService:
                     chunk_id=chunk.id,
                     source_id=source.id,
                     file_name=source.file_name,
-                    chunk_text=chunk.chunk_text[:500],  # Truncate for preview
+                    chunk_text=chunk.chunk_text,
                     similarity_score=min(1.0, max(0.0, similarity_score)),
                     metadata=chunk.metadata_
                 )
@@ -428,7 +432,7 @@ class KnowledgeService:
         user_id: UUID,
         query: str,
         top_k: int = 5,
-        min_similarity: float = 0.3,
+        min_similarity: float = settings.SEARCH_MIN_SIMILARITY,
     ) -> Dict[str, Any]:
         """
         Semantic search with formatted citations for LLM context.

@@ -36,9 +36,8 @@ def technical_query(
     - include_sources: Whether to include source documents (optional)
 
     **Returns:**
-    - Comprehensive technical response with reasoning
-    - Retrieved knowledge sources
-    - Confidence score
+    - message: the best matching passages from your notes, with their file names
+    - confidence: similarity of the best passage, from 0 to 1 (0 if nothing matches)
     """
     try:
         logger.info(f"Technical query from user {user.id}: {request.message}")

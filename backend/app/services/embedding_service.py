@@ -7,6 +7,7 @@ from typing import List
 import numpy as np
 import logging
 import os
+import re
 import asyncio
 
 os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
@@ -25,6 +26,9 @@ _embedding_breaker = get_circuit_breaker(
     slow_call_threshold=10.0,
     max_concurrent_requests=2,
 )
+
+# A sentence ends at a full stop, question mark or exclamation mark, or at a blank line
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n\s*\n")
 
 _SentenceTransformer = None
 
@@ -85,6 +89,42 @@ class EmbeddingService:
     def encode_single(cls, text: str) -> np.ndarray:
         """Encode a single text string."""
         return cls.encode([text])[0]
+
+    @staticmethod
+    def split_sentences(passage: str) -> List[str]:
+        """Split a passage into sentences, leaving out scraps such as a page number."""
+        sentences = (sentence.strip() for sentence in _SENTENCE_END.split(passage))
+        return [sentence for sentence in sentences if len(sentence) > 12]
+
+    @classmethod
+    def encode_passages(cls, passages: List[str], batch_size: int = 64) -> List[bytes]:
+        """
+        Encode passages for storage.
+
+        The vector of a passage is an average of everything in it, so a single fitting
+        sentence hardly shows. That is why each sentence gets a vector of its own as well.
+
+        Returns:
+            For each passage its own vector followed by those of its sentences, as bytes
+        """
+        stored = []
+        # Small batches, because the circuit breaker counts a call over 10 seconds as a failure
+        for start in range(0, len(passages), batch_size):
+            groups = [
+                [passage] + cls.split_sentences(passage)
+                for passage in passages[start:start + batch_size]
+            ]
+            vectors = cls.encode([text for group in groups for text in group])
+            for group in groups:
+                stored.append(vectors[:len(group)].astype("float32").tobytes())
+                vectors = vectors[len(group):]
+        return stored
+
+    @classmethod
+    def best_similarity(cls, question: np.ndarray, stored: bytes) -> float:
+        """Similarity between a question and a stored passage or its most similar sentence."""
+        vectors = np.frombuffer(stored, dtype=np.float32).reshape(-1, len(question))
+        return max(cls.cosine_similarity(question, vector) for vector in vectors)
 
     @classmethod
     def cosine_similarity(cls, embedding1: np.ndarray, embedding2: np.ndarray) -> float:

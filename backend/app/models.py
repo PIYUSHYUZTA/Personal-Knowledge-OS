@@ -25,9 +25,10 @@ class SourceType(str, enum.Enum):
     CODE = "code"
 
 class PersonaType(str, enum.Enum):
-    """AURA dual-persona types."""
+    """Who wrote an answer: one of AURA's two personas or the technical reasoning engine."""
     ADVISOR = "advisor"  # Technical, cold, efficient
     FRIEND = "friend"    # Empathetic, conversational, warm
+    TECHNICAL = "technical"  # Answers from the user's notes, without a persona
 
 class ExecutionStatus(str, enum.Enum):
     """Code sandbox execution status."""
@@ -138,8 +139,9 @@ class KnowledgeEmbedding(Base):
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     chunk_id = Column(String(36), ForeignKey("knowledge_chunks.id"), nullable=False)
     user_id = Column(String(36), ForeignKey("users.id"), nullable=False)
-    # Vector stored as LargeBinary (serialized), pgvector extension handles it
-    embedding_vector = Column(LargeBinary, nullable=False)  # 384-dim for all-MiniLM-L6-v2
+    # The vector of the whole chunk, followed by one for each of its sentences.
+    # Each has 384 float32 numbers for all-MiniLM-L6-v2 (see EmbeddingService.encode_passages).
+    embedding_vector = Column(LargeBinary, nullable=False)
     model_version = Column(String(100), default="sentence-transformers/all-MiniLM-L6-v2")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 

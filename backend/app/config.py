@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
     EMBEDDING_DIMENSION: int = 384
 
+    # Search: how similar a passage must be to the question, from 0 to 1.
+    # Both values were chosen with evaluation/score_search.py.
+    SEARCH_STRONG_SIMILARITY: float = 0.35  # enough to count as an answer
+    SEARCH_MIN_SIMILARITY: float = 0.2  # enough to be shown with a warning if nothing is strong
+
     # Security & JWT
     SECRET_KEY: str = ""
     JWT_REFRESH_SECRET: Optional[str] = None

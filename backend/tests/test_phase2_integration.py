@@ -205,9 +205,9 @@ class TestTechnicalReasoningEngine:
             context, parent_context="Detailed explanation from PDF..."
         )
 
-        assert len(response) > 0
-        assert confidence > 0
-        assert "Technical Analysis" in response
+        assert "embeddings.pdf" in response
+        assert "Vector embeddings represent text as high-dimensional vectors." in response
+        assert confidence == 0.9
 
     def test_domain_specific_guidance(self):
         """Test domain-specific technical guidance."""
@@ -216,10 +216,12 @@ class TestTechnicalReasoningEngine:
 
         context = TechnicalReasoningEngine.analyze_query(Mock(spec=Session), uuid4(), security_query, results)
 
-        response, _ = TechnicalReasoningEngine.generate_technical_response(context)
+        response, confidence = TechnicalReasoningEngine.generate_technical_response(context)
 
-        # Should include security recommendations
-        assert ("security" in context.identified_domains) or ("Security" in response)
+        assert "security" in context.identified_domains
+        # Without a matching note, the reply says so instead of giving general advice
+        assert "found nothing" in response
+        assert confidence == 0
 
     def test_performance_optimization_guidance(self):
         """Test performance optimization recommendations."""
@@ -228,9 +230,11 @@ class TestTechnicalReasoningEngine:
 
         context = TechnicalReasoningEngine.analyze_query(Mock(spec=Session), uuid4(), perf_query, results)
 
-        response, _ = TechnicalReasoningEngine.generate_technical_response(context)
+        response, confidence = TechnicalReasoningEngine.generate_technical_response(context)
 
         assert "performance" in context.key_concerns
+        assert "found nothing" in response
+        assert confidence == 0
 
 
 class TestParentDocumentRetrieval:
@@ -373,9 +377,10 @@ class TestEndToEndPipeline:
             context, parent_context="Parent context from knowledge base..."
         )
 
-        assert len(response) > 0
-        assert confidence > 0.7
-        assert "Technical Analysis" in response
+        assert confidence == 0.85
+        for result in search_results:
+            assert result.file_name in response
+            assert result.chunk_text in response
 
 
 if __name__ == "__main__":
