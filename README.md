@@ -141,12 +141,41 @@ npm run dev
 
 Open <http://localhost:5173> and click **Initialize biometric override**. It's a simulated face scan, so you can deny camera access. The dashboard then opens with sample data.
 
+## How it works
+
+1. **Read:** the text of a PDF is taken out page by page. Markdown and text files are used as they are.
+2. **Cut:** the text becomes passages of up to 512 characters. Paragraphs stay whole where possible.
+3. **Understand:** a small language model turns each passage, and each sentence in it, into 384 numbers that stand for its meaning. It runs on your computer.
+4. **Compare:** your question goes through the same model, and the app compares its numbers with those of all your passages and sentences.
+5. **Answer:** you get up to three passages with a similarity of at least 0.35, with the names of their files. If there are none, the closest passage from 0.2 is shown with a warning.
+
+| Folder | What is in it |
+| --- | --- |
+| `backend/app/routes/` | The API requests: accounts, uploads, questions and more |
+| `backend/app/services/` | The work behind them: reading files, searching, answering |
+| `backend/tests/` | The tests |
+| `backend/evaluation/` | The search test, with its questions and sample notes |
+| `frontend/src/` | The web app demo |
+
 ## Tech stack
 
 - **Backend:** Python, FastAPI, SQLAlchemy, Pydantic
+- **Reading PDFs:** pypdfium2
 - **Search:** sentence-transformers (all-MiniLM-L6-v2), NumPy
 - **Database:** SQLite for local use, PostgreSQL with pgvector as an option
 - **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Three.js, Zustand, TanStack Query
+
+## Tests
+
+There are 231 tests. They take less than a minute and use a temporary database, so your own notes stay untouched. Run them from the `backend` folder:
+
+```bash
+venv/bin/python -m pytest tests
+```
+
+On Windows, start the command with `venv\Scripts\python` instead.
+
+One test is marked as an expected failure (`xfailed`). It shows a small bug that nobody has fixed yet.
 
 ## Troubleshooting
 
@@ -161,6 +190,10 @@ Open <http://localhost:5173> and click **Initialize biometric override**. It's a
 - Check whether a passage really answers the question, so that fewer wrong ones are shown
 - Write full answers with an AI model. The code for Claude, OpenAI and Gemini is in place but needs current model names
 - Bring the Docker setup in line with the steps above
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to start. If you're looking for a first task, try an issue marked [good first issue](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS./labels/good%20first%20issue).
 
 ## How I built it
 
