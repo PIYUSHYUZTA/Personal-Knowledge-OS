@@ -19,7 +19,7 @@ spacy
 # After install: python -m spacy download en_core_web_sm
 
 # PDF Processing (RAG Pipeline)
-PyMuPDF
+pypdfium2
 pypdf
 pdfplumber
 pytesseract

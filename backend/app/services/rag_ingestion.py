@@ -2,7 +2,7 @@
 Advanced RAG (Retrieval-Augmented Generation) Ingestion Service.
 
 Handles:
-- PDF extraction with PyMuPDF (fitz)
+- PDF extraction with pypdfium2
 - Recursive character splitting with overlap
 - Metadata extraction and enrichment
 - Vector embedding generation
@@ -11,7 +11,8 @@ Handles:
 """
 
 import logging
-import fitz  # PyMuPDF
+import threading
+import pypdfium2 as pdfium
 from typing import List, Tuple, Optional, Dict, Any
 from pathlib import Path
 from uuid import UUID
@@ -181,8 +182,55 @@ class SemanticSplitter:
 # ============================================================================
 
 
+# PDFium crashes if two threads use it at the same time
+pdfium_lock = threading.Lock()
+
+
 class PDFExtractor:
-    """Extract text and metadata from PDF files using PyMuPDF."""
+    """Extract text and metadata from PDF files using pypdfium2."""
+
+    @staticmethod
+    def _paragraphs(page) -> List[str]:
+        """
+        The paragraphs of a page.
+
+        PDFium knows the lines and the position of each letter. A line continues the
+        paragraph above it if both have about the same letter size and the gap between them
+        is less than half a line. Text at the same height, such as the next cell of a table
+        row, also stays with the paragraph.
+        """
+        text_page = page.get_textpage()
+        count = text_page.count_chars()
+        starts = [0] + [
+            i + 1 for i in range(count) if pdfium.raw.FPDFText_GetUnicode(text_page, i) == ord("\n")
+        ]
+        paragraphs = []
+        last_bottom = last_size = 0
+
+        for start, end in zip(starts, starts[1:] + [count]):
+            line = text_page.get_text_range(start, end - start)
+            text = line.strip()
+            if not text:
+                continue
+
+            # The first letter shows where the line begins, the last one where it ends
+            first = start + len(line) - len(line.lstrip())
+            last = end - 1 - (len(line) - len(line.rstrip()))
+            _, bottom, _, top = text_page.get_charbox(first, loose=True)
+            size = top - bottom
+            gap = last_bottom - top
+
+            below = abs(gap) < size / 2 and 0.8 * last_size < size < 1.25 * last_size
+            beside = -1.5 * last_size < gap < -0.5 * last_size
+            if paragraphs and (below or beside):
+                paragraphs[-1] += "\n" + text
+            else:
+                paragraphs.append(text)
+
+            _, last_bottom, _, last_top = text_page.get_charbox(last, loose=True)
+            last_size = last_top - last_bottom
+
+        return paragraphs
 
     @staticmethod
     def extract_text_with_metadata(pdf_path: str) -> Tuple[str, Dict[str, Any]]:
@@ -193,39 +241,34 @@ class PDFExtractor:
             (full_text, metadata_dict)
         """
         try:
-            doc = fitz.open(pdf_path)
+            with pdfium_lock, pdfium.PdfDocument(pdf_path) as doc:
+                # Extract metadata
+                info = doc.get_metadata_dict()
+                metadata = {
+                    "title": info.get("Title", ""),
+                    "author": info.get("Author", ""),
+                    "subject": info.get("Subject", ""),
+                    "creator": info.get("Creator", ""),
+                    "pages": len(doc),
+                    "file_size": Path(pdf_path).stat().st_size,
+                }
 
-            # Extract metadata
-            metadata = {
-                "title": doc.metadata.get("title", ""),
-                "author": doc.metadata.get("author", ""),
-                "subject": doc.metadata.get("subject", ""),
-                "creator": doc.metadata.get("creator", ""),
-                "pages": doc.page_count,
-                "file_size": Path(pdf_path).stat().st_size,
-            }
+                # Extract text with page information
+                full_text = ""
+                page_breaks = {}
 
-            # Extract text with page information
-            full_text = ""
-            page_breaks = {}
+                for page_idx in range(len(doc)):
+                    page = doc[page_idx]
 
-            for page_idx in range(doc.page_count):
-                page = doc[page_idx]
+                    # Put a blank line between paragraphs, so that the splitter can see them
+                    text = "\n\n".join(PDFExtractor._paragraphs(page))
 
-                # Put a blank line between paragraphs, so that the splitter can see them.
-                # A block is (x0, y0, x1, y1, text, number, type), and type 0 means text.
-                paragraphs = [
-                    block[4].strip() for block in page.get_text("blocks") if block[6] == 0
-                ]
-                text = "\n\n".join(paragraph for paragraph in paragraphs if paragraph)
+                    # Mark page boundaries
+                    full_text += f"\n\n[PAGE {page_idx + 1}]\n\n"
+                    full_text += text
 
-                # Mark page boundaries
-                full_text += f"\n\n[PAGE {page_idx + 1}]\n\n"
-                full_text += text
-
-                page_breaks[page_idx] = len(full_text)
-
-            doc.close()
+                    page_breaks[page_idx] = len(full_text)
+                    page.close()
 
             metadata["page_breaks"] = page_breaks
             return full_text, metadata
@@ -233,55 +276,6 @@ class PDFExtractor:
         except Exception as e:
             logger.error(f"PDF extraction failed for {pdf_path}: {e}")
             raise
-
-
-class PDFParser:
-    """
-    Parse PDF files and extract structured information.
-    Handles text, images, tables (basic support).
-    """
-
-    @staticmethod
-    def parse_pdf(pdf_path: str, include_images: bool = False) -> Dict[str, Any]:
-        """
-        Comprehensive PDF parsing.
-
-        Returns:
-            {
-                "text": str,
-                "metadata": dict,
-                "images": list (optional),
-                "tables": list (optional),
-                "toc": list,
-            }
-        """
-        doc = fitz.open(pdf_path)
-
-        result = {
-            "text": "",
-            "metadata": {
-                "title": doc.metadata.get("title", ""),
-                "author": doc.metadata.get("author", ""),
-                "pages": doc.page_count,
-            },
-            "pages": [],
-            "toc": doc.get_toc(),
-        }
-
-        for page_idx, page in enumerate(doc):
-            page_data = {
-                "page_num": page_idx + 1,
-                "text": page.get_text(),
-                "height": page.rect.height,
-                "width": page.rect.width,
-            }
-
-            result["text"] += page_data["text"] + "\n"
-            result["pages"].append(page_data)
-
-        doc.close()
-
-        return result
 
 
 # ============================================================================
@@ -339,7 +333,7 @@ class RAGIngestionService:
                 source_type=SourceType.PDF,
                 file_size=pdf_metadata.get("file_size", 0),
                 metadata_={
-                    "extraction_method": "PyMuPDF",
+                    "extraction_method": "pypdfium2",
                     "pages": pdf_metadata.get("pages", 0),
                     "author": pdf_metadata.get("author", ""),
                     "title": pdf_metadata.get("title", ""),

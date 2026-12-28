@@ -4,7 +4,6 @@ Tests for the search: splitting notes into passages, matching them and writing t
 
 from unittest.mock import AsyncMock, Mock, patch
 
-import fitz
 import numpy as np
 import pytest
 from sqlalchemy import create_engine
@@ -30,6 +29,30 @@ NOTES = {
     "git.md": ("Put unfinished work aside with stash.", 0.22),
     "bread.md": ("Feed the starter once a day.", 0.1),
 }
+
+
+def one_page_pdf(*lines):
+    """The bytes of a small PDF. Each line is (x, y from the bottom of the page, text)."""
+    text = "\n".join(f"BT /F1 11 Tf {x} {y} Td ({line}) Tj ET" for x, y, line in lines)
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R"
+        " /Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Length {len(text)} >>\nstream\n{text}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        "<< /Title (Databases) >>",
+    ]
+    pdf = "%PDF-1.4\n"
+    positions = []
+    for number, content in enumerate(objects, start=1):
+        positions.append(len(pdf))
+        pdf += f"{number} 0 obj\n{content}\nendobj\n"
+    table = "".join(f"{position:010} 00000 n \n" for position in positions)
+    size = len(objects) + 1
+    pdf += f"xref\n0 {size}\n0000000000 65535 f \n{table}"
+    pdf += f"trailer\n<< /Size {size} /Root 1 0 R /Info 6 0 R >>\nstartxref\n{pdf.index('xref')}\n%%EOF"
+    return pdf.encode("ascii")
 
 
 @pytest.fixture(autouse=True)
@@ -121,21 +144,25 @@ class TestPassages:
     def test_empty_text_has_no_passages(self):
         assert RecursiveCharacterSplitter.split_text(" \n\n ") == []
 
-    def test_pdf_paragraphs_are_kept_apart(self, tmp_path):
-        path = str(tmp_path / "notes.pdf")
-        document = fitz.open()
-        page = document.new_page()
-        page.insert_text((72, 72), ["A primary key identifies", "each row."])
-        page.insert_text((72, 160), "An index is a sorted copy.")
-        document.save(path)
-        document.close()
+    def test_pdf_paragraphs_and_table_rows(self, tmp_path):
+        path = tmp_path / "notes.pdf"
+        path.write_bytes(
+            one_page_pdf(
+                (72, 720, "A primary key identifies"),
+                (72, 706, "each row."),
+                (72, 620, "Index"),
+                (180, 620, "A sorted copy of a column"),
+            )
+        )
 
-        text, _ = PDFExtractor.extract_text_with_metadata(path)
+        text, metadata = PDFExtractor.extract_text_with_metadata(str(path))
 
+        assert metadata["title"] == "Databases"
+        assert metadata["pages"] == 1
         assert text.strip().split("\n\n") == [
             "[PAGE 1]",
             "A primary key identifies\neach row.",
-            "An index is a sorted copy.",
+            "Index A sorted copy of a column",
         ]
 
     def test_sentences(self):
