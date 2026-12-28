@@ -1,0 +1,85 @@
+half,question,file,answer
+tune,Why does my classifier do well on old examples but badly on new ones?,overfitting.md,memorises its training set
+check,When should I stop the training?,overfitting.md,validation error starts to rise
+tune,My model is bad even on data it has already seen. What is wrong?,overfitting.md,too simple
+tune,Why does my classifier fail on unseen examples?,overfitting.md,memorises its training set
+tune,Why is my neural network great on old examples but poor on fresh ones?,overfitting.md,memorises its training set
+tune,What does it mean when a neural network only remembers its examples?,overfitting.md,memorises its training set
+tune,How do I know if my neural network is just memorizing?,overfitting.md,memorises its training set
+check,Why is 99% correct not always a good result?,metrics.md,never predicts fraud
+tune,Which score matters most if overlooking a sick patient would be terrible?,metrics.md,cancer screening
+check,What should I look at when false alarms are expensive?,metrics.md,hides real mail
+tune,My loss goes up and down wildly. What should I change?,gradient-descent.md,jumps around
+check,How many examples should I show the network per update?,gradient-descent.md,32 to 256
+tune,Which optimiser should I try first?,gradient-descent.md,Adam adapts
+check,Why are many trees better than one?,random-forest.md,lets them vote
+tune,Which model can I explain to my grandmother?,random-forest.md,easy to explain
+check,How do I find out which columns influence the prediction?,random-forest.md,Feature importance
+tune,What do I do with empty cells in a table?,data-cleaning.md,with the median
+check,How do I spot numbers that are far too big?,data-cleaning.md,interquartile range
+tune,Why did my model look better in the test than in real life?,data-cleaning.md,only on the training set
+check,Which structure works like dishes stacked in a kitchen?,data-structures.md,pile of plates
+tune,How does the undo button remember what I did?,data-structures.md,recent actions on a stack
+check,How can a program look up a name almost instantly?,data-structures.md,constant time
+tune,What happens if two keys land in the same place?,data-structures.md,collision
+check,How do I find a number in a long ordered list quickly?,sorting-and-searching.md,halves the range
+tune,Which way of sorting does not mix up equal items?,sorting-and-searching.md,stable
+check,When does quicksort become slow?,sorting-and-searching.md,bad pivots
+tune,Why do we need something non-linear between two layers?,neural-networks.md,collapse into one linear model
+check,Why do the first layers of a very deep network hardly learn anything?,neural-networks.md,vanishing gradient
+tune,Why did transformers replace recurrent networks?,neural-networks.md,all the other words at once
+check,How can I train an image model with only a few hundred photos?,neural-networks.md,retrains only its last layers
+tune,Which protocol should a video call use?,networks.md,late packet is worse
+check,Why does my new web address not work for everyone yet?,networks.md,TTL allows
+tune,What does it mean when a site answers with 500?,networks.md,server failed
+check,How can all my phones at home use the same internet address?,networks.md,single public address
+tune,How do I take back a commit that my team already has?,git.md,git revert
+check,How can I set half-finished work aside for a moment?,git.md,git stash
+tune,I pushed a password by mistake. Is it enough to delete the file?,git.md,stays in the history
+check,How do I find out which change broke the program?,git.md,git bisect
+tune,Why does my function remember items from the last call?,python.md,created once
+check,How do I read a huge file without filling up the memory?,python.md,one item at a time
+tune,Why don't threads make my calculation faster?,python.md,global interpreter lock
+check,How often do I look after my bike?,cycling.md,every 200 kilometres
+tune,When do I need new brake pads?,cycling.md,thinner than one millimetre
+check,How do I know that the dough is ready for the oven?,sourdough.md,springs back slowly
+tune,What does the starter eat?,sourdough.md,equal parts of flour and water
+check,Who takes care of the sign-in screen?,project-meeting.md,Riya builds the login page
+tune,When do we meet again?,project-meeting.md,Tuesday at 4 pm
+check,How do I stop orders from customers I don't have?,databases.pdf,customer who does not exist
+tune,Why shouldn't I put several phone numbers into one field?,databases.pdf,every cell holds a single value
+check,How can I keep some colleagues from seeing salaries?,databases.pdf,hide salary columns
+tune,Why is writing to my table so slow?,databases.pdf,ten indexes
+check,Why isn't searching by first name any faster?,databases.pdf,phone book
+tune,How can I see why a query takes so long?,databases.pdf,shows the plan of a query
+check,What happens to saved data when the electricity fails?,databases.pdf,survives a power cut
+tune,Two updates are blocking each other. What happens now?,databases.pdf,picks a victim
+check,How can I be sure that my backup works?,databases.pdf,practise the restore
+tune,What is the difference between a process and a thread?,operating-systems.pdf,path of execution
+check,Why do some programs never get their turn?,operating-systems.pdf,starvation
+tune,What is a zombie?,operating-systems.pdf,asked for the exit code
+check,Which page should go when the memory is full?,operating-systems.pdf,longest time
+tune,My computer keeps using the disk and everything crawls. Why?,operating-systems.pdf,Thrashing means
+check,How can I let exactly five workers in at the same time?,operating-systems.pdf,can let in several
+tune,Where does Linux keep the owner and the size of a file?,operating-systems.pdf,in an inode
+check,How does a disk recover quickly after a crash?,operating-systems.pdf,replays the log
+tune,How do I deploy a container to Kubernetes?,,
+check,What is reinforcement learning?,,
+tune,How does a blockchain reach agreement?,,
+check,What is the difference between REST and GraphQL?,,
+tune,How does k-means choose its clusters?,,
+check,How do I centre a box with CSS?,,
+tune,How does a compiler build a syntax tree?,,
+check,Which laptop should I buy for programming?,,
+tune,How do I write a regular expression for a date?,,
+check,What does the softmax function do?,,
+tune,How do I renew my passport?,,
+check,What is the capital of Australia?,,
+tune,How long do I boil an egg?,,
+check,How do I change the oil in my car?,,
+tune,What time does the library close?,,
+check,How do I make pizza sauce?,,
+tune,Who won the last football world cup?,,
+check,How do I tune a guitar?,,
+tune,How much sleep does a teenager need?,,
+check,What should I pack for a trip to the sea?,,
