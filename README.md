@@ -166,6 +166,10 @@ Open <http://localhost:5173> and click **Initialize biometric override**. It's a
 
 I designed the architecture, the features and the user flow, and built the code with AI tools such as Claude and GitHub Copilot.
 
+## License
+
+[MIT](LICENSE). You can use, change and share the code, as long as you keep the license text with it.
+
 ## Author
 
 Piyush Nawani · [GitHub](https://github.com/PIYUSHYUZTA) · [LinkedIn](https://www.linkedin.com/in/piyush-nawani-b60030249)
