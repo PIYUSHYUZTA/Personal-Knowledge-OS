@@ -13,8 +13,6 @@ export default function AuthBackground() {
         style={{ filter: 'contrast(1.2) brightness(0.8) saturate(1.1)' }}
       >
         <source src="/background_new.mp4" type="video/mp4" />
-        <source src="/mp4.mp4" type="video/mp4" />
-        <source src="/mp4" type="video/mp4" />
         <source src="https://assets.mixkit.co/videos/preview/mixkit-abstract-neural-network-animation-9128-large.mp4" type="video/mp4" />
       </video>
 
