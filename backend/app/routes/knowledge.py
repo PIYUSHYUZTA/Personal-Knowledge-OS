@@ -4,8 +4,11 @@ Endpoints for file ingestion, search, and knowledge retrieval.
 """
 
 from uuid import UUID
+from zipfile import BadZipFile
 
+from docx import Document
 from fastapi import APIRouter, Depends, File, UploadFile, Query, HTTPException, status, BackgroundTasks
+from lxml.etree import XMLSyntaxError
 from sqlalchemy.orm import Session
 from typing import List
 import logging
@@ -168,12 +171,26 @@ def validate_file_content(contents: bytes, filename: str) -> None:
             )
 
 
+def _read_docx(path: Path) -> str:
+    """Put a blank line between Word paragraphs for the text splitter."""
+    try:
+        with path.open("rb") as file:
+            document = Document(file)
+        paragraphs = (paragraph.text for paragraph in document.paragraphs)
+        return "\n\n".join(text for text in paragraphs if text.strip())
+    except (BadZipFile, KeyError, ValueError, XMLSyntaxError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid Word document",
+        ) from exc
+
+
 @router.post(
     "/upload",
     response_model=IngestionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Upload and ingest file",
-    description="Upload PDF, text, or markdown file for ingestion",
+    description="Upload PDF, DOCX, text, or Markdown file for ingestion",
 )
 async def upload_file(
     file: UploadFile,
@@ -187,7 +204,7 @@ async def upload_file(
     Upload a file for ingestion into knowledge base.
 
     **Form Data:**
-    - file: PDF, TXT, or Markdown file
+    - file: PDF, DOCX, TXT, or Markdown file
 
     **Query Parameters:**
     - chunk_size: Size of text chunks (default 512)
@@ -280,11 +297,14 @@ async def upload_file(
                     chunk_config,
                 )
             else:
-                # Read as text
-                with open(temp_path, "r", encoding="utf-8") as f:
-                    text = f.read()
+                if file_ext == ".docx":
+                    text = _read_docx(temp_path)
+                    source_type = "document"
+                else:
+                    with open(temp_path, "r", encoding="utf-8") as f:
+                        text = f.read()
+                    source_type = "markdown" if file_ext == ".md" else "text"
 
-                source_type = "markdown" if file_ext == ".md" else "text"
                 source, chunks, embeddings = RAGIngestionService.ingest_text_content(
                     db,
                     user.id,
