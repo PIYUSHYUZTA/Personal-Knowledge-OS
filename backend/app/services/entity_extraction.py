@@ -174,20 +174,16 @@ class EntityExtractor:
         entities = []
         text_lower = text.lower()
 
-        # Technologies
-        for keyword in cls.TECHNOLOGY_KEYWORDS:
-            if keyword in text_lower:
-                entities.append((keyword.title(), EntityType.TECHNOLOGY))
-
-        # Languages
-        for keyword in cls.LANGUAGE_KEYWORDS:
-            if keyword in text_lower:
-                entities.append((keyword.title(), EntityType.LANGUAGE))
-
-        # Frameworks
-        for keyword in cls.FRAMEWORK_KEYWORDS:
-            if keyword in text_lower:
-                entities.append((keyword.title(), EntityType.FRAMEWORK))
+        # Keep the spelling of the first mention, including mixed-case names.
+        for keywords, entity_type in (
+            (cls.TECHNOLOGY_KEYWORDS, EntityType.TECHNOLOGY),
+            (cls.LANGUAGE_KEYWORDS, EntityType.LANGUAGE),
+            (cls.FRAMEWORK_KEYWORDS, EntityType.FRAMEWORK),
+        ):
+            for keyword in keywords:
+                match = re.search(re.escape(keyword), text, re.IGNORECASE)
+                if match:
+                    entities.append((match.group(), entity_type))
 
         # Methodologies
         for keyword in cls.METHODOLOGY_KEYWORDS:

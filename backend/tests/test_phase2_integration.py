@@ -24,15 +24,15 @@ from app.schemas import SearchResult
 class TestEntityExtraction:
     """Test entity extraction from text chunks."""
 
-    @pytest.mark.xfail(strict=True, reason="Names lose their spelling: FastAPI becomes Fastapi")
     def test_technology_keyword_detection(self):
         """Detect technology entities from text."""
-        text = "FastAPI is a web framework for building REST APIs with Python."
+        text = "FastAPI is a web framework for building REST APIs with Python and PostgreSQL."
 
         entities = EntityExtractor.extract_entities(text)
         entity_names = [e[0] for e in entities]
 
-        assert any("FastAPI" in name for name in entity_names)
+        assert "FastAPI" in entity_names
+        assert "PostgreSQL" in entity_names
         assert any("Python" in name for name in entity_names)
         assert any("REST" in name for name in entity_names)
 
