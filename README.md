@@ -113,10 +113,10 @@ On Windows, start the command with `venv\Scripts\python` instead.
 
 On the docs page, open a request, click **Try it out**, fill it in and click **Execute**.
 
-1. Open **POST /auth/register** and create an account with an email and a password of at least 8 characters:
+1. Open **POST /auth/register** and create an account with an email and a password. It needs at least 8 characters, with a letter and a number:
 
    ```json
-   { "email": "you@example.com", "password": "choose-a-password" }
+   { "email": "you@example.com", "password": "choose-1-password" }
    ```
 
 2. Copy the `token` value from the response. Click **Authorize** at the top of the page, paste the token and confirm.
