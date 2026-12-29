@@ -4,9 +4,9 @@ Thank you for your interest! You can help with a bug report, an idea or a pull r
 
 ## Report a bug or suggest something
 
-Open an [issue](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS./issues/new/choose). For a bug, say what you did, what you expected and what happened instead. Leave out private notes and your `.env` file, because everyone can read an issue.
+Open an [issue](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS/issues/new/choose). For a bug, say what you did, what you expected and what happened instead. Leave out private notes and your `.env` file, because everyone can read an issue.
 
-Found a security problem? Please [report it privately](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS./security/advisories/new) instead.
+Found a security problem? Please [report it privately](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS/security/advisories/new) instead.
 
 ## Set up the project
 
@@ -29,7 +29,7 @@ The tests need no `.env` file, no internet connection and no search model.
 
 ## Make a change
 
-1. Pick an issue and write a short comment that you're working on it. Issues marked [good first issue](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS./labels/good%20first%20issue) need little knowledge of the project. For an idea of your own, open an issue first, so that we can agree on it before you spend time.
+1. Pick an issue and write a short comment that you're working on it. Issues marked [good first issue](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS/labels/good%20first%20issue) need little knowledge of the project. For an idea of your own, open an issue first, so that we can agree on it before you spend time.
 2. Create a branch, for example `git switch -c keep-name-spelling`.
 3. Keep to one topic. Two small pull requests are easier to check than a big one.
 4. Add a test for what you changed, and run all tests again.

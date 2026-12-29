@@ -2,7 +2,7 @@
 
 > Search your own notes and documents by meaning, on your own computer.
 
-[![Tests](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS./actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS./actions/workflows/tests.yml)
+[![Tests](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
@@ -65,10 +65,10 @@ On Windows, start the command with `venv\Scripts\python` instead.
 
 **You need:** [Python](https://www.python.org/downloads/) 3.11 to 3.13, [Git](https://git-scm.com) and about 3 GB of free disk space. You don't need Docker or a database server.
 
-1. Get the code. The two dots in the address are correct, because the repository name ends with a dot.
+1. Get the code:
 
    ```bash
-   git clone https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS..git pkos
+   git clone https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS.git pkos
    cd pkos/backend
    ```
 
@@ -178,7 +178,7 @@ On Windows, start the command with `venv\Scripts\python` instead.
 
 One test is marked as an expected failure (`xfailed`). It shows a small bug that nobody has fixed yet.
 
-GitHub also runs the tests after every change, with Python 3.11 and 3.13, and builds the web app: [latest results](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS./actions/workflows/tests.yml).
+GitHub also runs the tests after every change, with Python 3.11 and 3.13, and builds the web app: [latest results](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS/actions/workflows/tests.yml).
 
 ## Troubleshooting
 
@@ -196,7 +196,7 @@ GitHub also runs the tests after every change, with Python 3.11 and 3.13, and bu
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to start. If you're looking for a first task, try an issue marked [good first issue](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS./labels/good%20first%20issue).
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to start. If you're looking for a first task, try an issue marked [good first issue](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS/labels/good%20first%20issue).
 
 ## How I built it
 
