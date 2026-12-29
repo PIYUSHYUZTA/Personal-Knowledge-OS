@@ -2,6 +2,7 @@
 
 > Search your own notes and documents by meaning, on your own computer.
 
+[![Tests](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS./actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS./actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
@@ -176,6 +177,8 @@ venv/bin/python -m pytest tests
 On Windows, start the command with `venv\Scripts\python` instead.
 
 One test is marked as an expected failure (`xfailed`). It shows a small bug that nobody has fixed yet.
+
+GitHub also runs the tests after every change, with Python 3.11 and 3.13, and builds the web app: [latest results](https://github.com/PIYUSHYUZTA/Personal-Knowledge-OS./actions/workflows/tests.yml).
 
 ## Troubleshooting
 

@@ -33,7 +33,7 @@ The tests need no `.env` file, no internet connection and no search model.
 2. Create a branch, for example `git switch -c keep-name-spelling`.
 3. Keep to one topic. Two small pull requests are easier to check than a big one.
 4. Add a test for what you changed, and run all tests again.
-5. Push your branch and open a pull request. Say what is different now and how you checked it.
+5. Push your branch and open a pull request. Say what is different now and how you checked it. GitHub then runs the tests and builds the web app by itself. For your first pull request, I have to start this check by hand, so it may take a while.
 
 **If you change how files are read, cut or searched,** also run the search test before and after, and write both results into the pull request:
 
