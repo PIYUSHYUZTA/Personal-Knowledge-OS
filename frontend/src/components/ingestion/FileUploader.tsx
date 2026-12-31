@@ -101,7 +101,7 @@ export default function FileUploader() {
 
         <h3 className="text-sm font-medium text-[#ECECEF] mb-1">Click to upload or drag and drop</h3>
         <p className="text-xs text-[#71717A] text-center max-w-xs">
-          PDF, Markdown, or TXT files (max. 10MB)
+          PDF, Word, Markdown, or TXT files (max. 50 MB)
         </p>
       </div>
 

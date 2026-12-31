@@ -9,7 +9,7 @@
 ![React](https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
 
-Personal Knowledge OS (PKOS) turns your PDFs, Markdown files and text files into a searchable knowledge base. It splits each document into passages, works out what each passage and each sentence means with a small language model, and finds the passages closest to your question.
+Personal Knowledge OS (PKOS) turns your PDF, Word, Markdown and text files into a searchable knowledge base. It splits each document into passages, works out what each passage and each sentence means with a small language model, and finds the passages closest to your question.
 
 For example, asking "How often do I look after my bike?" finds a note that says "A bicycle chain should be cleaned and oiled every 200 kilometres", even though the two have no words in common.
 
@@ -17,7 +17,7 @@ For example, asking "How often do I look after my bike?" finds a note that says 
 
 ## Key features
 
-- Upload PDF, Markdown and text files, up to 50 MB each
+- Upload PDF, Word (`.docx`), Markdown and text files, up to 50 MB each
 - Search by meaning with a model that runs locally, so no API key is needed
 - Ask a question and get the matching passages back, with the name of the file they came from
 - Separate accounts, so each person sees only their own documents
@@ -121,7 +121,7 @@ On the docs page, open a request, click **Try it out**, fill it in and click **E
    ```
 
 2. Copy the `token` value from the response. Click **Authorize** at the top of the page, paste the token and confirm.
-3. Open **POST /knowledge/upload** and choose a PDF, Markdown or text file. The first upload takes about a minute, because it downloads the search model (about 90 MB).
+3. Open **POST /knowledge/upload** and choose a PDF, Word, Markdown or text file. The first upload takes about a minute, because it downloads the search model (about 90 MB).
 4. Open **POST /aura/query** and ask something about your file:
 
    ```json
@@ -144,7 +144,7 @@ Open <http://localhost:5173> and click **Initialize biometric override**. It's a
 
 ## How it works
 
-1. **Read:** the text of a PDF is taken out page by page. Markdown and text files are used as they are.
+1. **Read:** the text of a PDF is taken out page by page, and that of a Word file paragraph by paragraph. In Word files, tables, headers and footers are left out for now. Markdown and text files are used as they are.
 2. **Cut:** the text becomes passages of up to 512 characters. Paragraphs stay whole where possible.
 3. **Understand:** a small language model turns each passage, and each sentence in it, into 384 numbers that stand for its meaning. It runs on your computer.
 4. **Compare:** your question goes through the same model, and the app compares its numbers with those of all your passages and sentences.
@@ -161,14 +161,14 @@ Open <http://localhost:5173> and click **Initialize biometric override**. It's a
 ## Tech stack
 
 - **Backend:** Python, FastAPI, SQLAlchemy, Pydantic
-- **Reading PDFs:** pypdfium2
+- **Reading files:** pypdfium2 for PDFs, python-docx for Word files
 - **Search:** sentence-transformers (all-MiniLM-L6-v2), NumPy
 - **Database:** SQLite for local use, PostgreSQL with pgvector as an option
 - **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Three.js, Zustand, TanStack Query
 
 ## Tests
 
-There are 231 tests. They take less than a minute and use a temporary database, so your own notes stay untouched. Run them from the `backend` folder:
+There are more than 230 tests. They take less than a minute and use a temporary database, so your own notes stay untouched. Run them from the `backend` folder:
 
 ```bash
 venv/bin/python -m pytest tests
