@@ -43,61 +43,61 @@ class EntityExtractor:
 
     # Domain-specific entity mappings
     TECHNOLOGY_KEYWORDS = {
-        "fastapi",
-        "django",
-        "flask",
-        "postgresql",
-        "mongodb",
-        "redis",
-        "elasticsearch",
-        "kafka",
-        "docker",
-        "kubernetes",
-        "terraform",
-        "react",
-        "vue",
-        "angular",
-        "node.js",
-        "ner",
-        "nlp",
-        "pytorch",
-        "tensorflow",
-        "scikit-learn",
-        "pandas",
-        "numpy",
-        "neo4j",
+        "fastapi": "FastAPI",
+        "django": "Django",
+        "flask": "Flask",
+        "postgresql": "PostgreSQL",
+        "mongodb": "MongoDB",
+        "redis": "Redis",
+        "elasticsearch": "Elasticsearch",
+        "kafka": "Kafka",
+        "docker": "Docker",
+        "kubernetes": "Kubernetes",
+        "terraform": "Terraform",
+        "react": "React",
+        "vue": "Vue",
+        "angular": "Angular",
+        "node.js": "Node.js",
+        "ner": "NER",
+        "nlp": "NLP",
+        "pytorch": "PyTorch",
+        "tensorflow": "TensorFlow",
+        "scikit-learn": "scikit-learn",
+        "pandas": "pandas",
+        "numpy": "NumPy",
+        "neo4j": "Neo4j",
     }
 
     LANGUAGE_KEYWORDS = {
-        "python",
-        "javascript",
-        "typescript",
-        "java",
-        "c++",
-        "c#",
-        "go",
-        "rust",
-        "ruby",
-        "php",
-        "scala",
-        "kotlin",
-        "swift",
-        "sql",
-        "html",
-        "css",
+        "python": "Python",
+        "javascript": "JavaScript",
+        "typescript": "TypeScript",
+        "java": "Java",
+        "c++": "C++",
+        "c#": "C#",
+        "go": "Go",
+        "rust": "Rust",
+        "ruby": "Ruby",
+        "php": "PHP",
+        "scala": "Scala",
+        "kotlin": "Kotlin",
+        "swift": "Swift",
+        "sql": "SQL",
+        "html": "HTML",
+        "css": "CSS",
     }
 
     FRAMEWORK_KEYWORDS = {
-        "django",
-        "fastapi",
-        "flask",
-        "react",
-        "vue",
-        "angular",
-        "spring",
-        "rails",
-        "laravel",
-        "express",
+        "django": "Django",
+        "fastapi": "FastAPI",
+        "flask": "Flask",
+        "react": "React",
+        "vue": "Vue",
+        "angular": "Angular",
+        "spring": "Spring",
+        "rails": "Rails",
+        "laravel": "Laravel",
+        "express": "Express",
     }
 
     METHODOLOGY_KEYWORDS = {
@@ -174,16 +174,15 @@ class EntityExtractor:
         entities = []
         text_lower = text.lower()
 
-        # Keep the spelling of the first mention, including mixed-case names.
+        # Graph nodes use exact names, so normalize spelling across notes.
         for keywords, entity_type in (
             (cls.TECHNOLOGY_KEYWORDS, EntityType.TECHNOLOGY),
             (cls.LANGUAGE_KEYWORDS, EntityType.LANGUAGE),
             (cls.FRAMEWORK_KEYWORDS, EntityType.FRAMEWORK),
         ):
-            for keyword in keywords:
-                match = re.search(re.escape(keyword), text, re.IGNORECASE)
-                if match:
-                    entities.append((match.group(), entity_type))
+            for keyword, name in keywords.items():
+                if keyword in text_lower:
+                    entities.append((name, entity_type))
 
         # Methodologies
         for keyword in cls.METHODOLOGY_KEYWORDS:

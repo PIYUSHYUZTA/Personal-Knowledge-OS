@@ -36,6 +36,15 @@ class TestEntityExtraction:
         assert any("Python" in name for name in entity_names)
         assert any("REST" in name for name in entity_names)
 
+    @pytest.mark.parametrize("name", ["fastapi", "FastAPI", "FASTAPI"])
+    def test_keyword_names_are_stable_across_notes(self, name):
+        entities = EntityExtractor.extract_entities(f"{name} postgresql TYPESCRIPT spring")
+        assert ("FastAPI", "TECHNOLOGY") in entities
+        assert ("FastAPI", "FRAMEWORK") in entities
+        assert ("PostgreSQL", "TECHNOLOGY") in entities
+        assert ("TypeScript", "LANGUAGE") in entities
+        assert ("Spring", "FRAMEWORK") in entities
+
     def test_methodology_extraction(self):
         """Extract software methodologies from text."""
         text = "Implement microservices architecture using RESTful APIs and CI/CD pipelines."
