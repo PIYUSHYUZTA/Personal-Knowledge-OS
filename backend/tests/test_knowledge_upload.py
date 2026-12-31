@@ -8,6 +8,7 @@ import pytest
 from docx import Document
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.database.connection import SessionLocal
 from app.main import app
 from app.models import KnowledgeChunk, KnowledgeSource, SourceType
@@ -64,3 +65,12 @@ def test_docx_upload_rejects_broken_package(client):
         files={"file": ("broken.docx", b"PK\x03\x04truncated")},
     )
     assert response.status_code == 400
+
+
+def test_upload_rejects_file_over_limit(client, monkeypatch):
+    monkeypatch.setattr(settings, "MAX_FILE_SIZE", 10)
+    response = client.post(
+        "/knowledge/upload",
+        files={"file": ("big.txt", b"more than ten bytes")},
+    )
+    assert response.status_code == 413
